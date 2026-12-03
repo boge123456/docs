@@ -230,6 +230,7 @@
                     "pages": [
                       "api-reference/examples/music/minimax-music-3",
                       "api-reference/examples/music/doubao-seed-audio",
+                      "api-reference/examples/music/doubao-seed-audio-1-5",
                       "api-reference/examples/music/google-lyria"
                     ]
                   },

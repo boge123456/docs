@@ -111,13 +111,13 @@ curl "https://model-api.skyengine.com.cn/v1/tripo/tasks/${TASK_ID}" \
 }
 ```
 
-单图任务的 `data.type` 为 `image_to_model`。模型可下载时 `progress` 为 `100`，其余状态为 `0`。将返回的 `data.output.model_url` 写入 `MODEL_URL` 后下载。如果链接已失效，重新查询可获取新链接。
+单图任务的 `data.type` 为 `image_to_model`。通过 `/v1/3d/submit` 创建的 Tripo 多视图任务也可用同一 API Key 查询，`data.type` 为 `multiview_to_model`。模型可下载时 `progress` 为 `100`，其余状态为 `0`。将返回的 `data.output.model_url` 写入 `MODEL_URL` 后下载。如果链接已失效，重新查询可获取新链接。
 
 ```bash
 curl --fail --location "${MODEL_URL}" --output model.glb
 ```
 
-上游提供的 `credits_consumed` 仅表示消耗积分，实际费用以 SkyEngine 账单为准。
+实际费用以 SkyEngine 账单为准。
 
 ### 模型后处理
 
@@ -178,7 +178,7 @@ curl -X POST 'https://model-api.skyengine.com.cn/v1/tripo/models/texture' \
 
 ### 错误处理与兼容范围
 
-请求失败时，响应的顶层包含 `code`、`status` 和 `message`，可用时还会返回 `request_id`。例如，HTTP 400 / `1004` 表示参数有误，HTTP 401 / `2` 表示 API Key 无效，HTTP 404 / `2001` 表示无法找到该任务。
+请求失败时，响应的顶层包含 `code`、`status` 和 `message`，可用时还会返回 `request_id`。例如，HTTP 400 / `1004` 表示参数有误，HTTP 401 / `2` 表示 API Key 无效，HTTP 404 / `2001` 表示无法找到该任务。HTTP 503 / `1000` 且消息为 `3D model route unavailable` 表示当前环境缺少对应模型路由。
 
 如果提交失败且系统提示通过 `X-Task-ID` 查询，请使用该响应头中的任务 ID。提交超时且已有任务 ID，或查询状态为 `unknown` 时，请先核对原任务，避免重复提交。
 
@@ -261,7 +261,7 @@ while time.monotonic() < deadline:
         asset = requests.get(model_url, timeout=120)
         asset.raise_for_status()
         Path(f"model{suffix}").write_bytes(asset.content)
-        print("目录金额:", result.get("amount_cny"))
+        print("费用:", result.get("usage"))
         break
     if status in {"failed", "submission_unknown"}:
         raise RuntimeError(f"任务 {task_id}: {status}, {result.get('error')}")
@@ -337,7 +337,7 @@ else:
 | `orientation` | string | 否 | `default`、`align_image` |
 | `image_seed` / `model_seed` / `texture_seed` | integer | 否 | 随机种子 |
 | `enable_image_autofix` / `delight` / `auto_size` | boolean | 否 | 对应图片修正、去光照和尺寸处理选项 |
-| `include_cost` | boolean | 否 | 设为 `true`，在查询结果的 `usage` 中查看销售费用 |
+| `include_cost` | boolean | 否 | 保留用于兼容旧请求。查询默认返回 `usage` |
 
 ### 面数范围
 
@@ -388,8 +388,11 @@ curl --request POST \
   "id": "<平台任务ID>",
   "object": "3d_job",
   "status": "completed",
-  "credits_consumed": 10,
-  "amount_cny": "0.7",
+  "usage": {
+    "cost": "0.7",
+    "currency": "CNY",
+    "cost_status": "calculated"
+  },
   "output": {
     "type": "text_to_model",
     "model_url": "https://example.com/model.glb",
@@ -405,8 +408,8 @@ curl --request POST \
 ## 计费说明
 
 模型配置为按生成结果计费时，成功任务按 `file.output` 计量一次，单价由模型和请求参数匹配的价格规则决定。
-模型配置为按上游目录金额计费时，平台按上游返回的 `credits_consumed` 换算 `amount_cny`，换算比例为 **1 积分 = ¥0.07**。
-销售费用以调用时的模型价格配置、用户折扣及实际结算结果为准。
+模型配置为按上游目录金额计费时，平台在内部按 **1 积分 = ¥0.07** 换算。
+查询结果的 `usage.cost` 是十进制字符串，币种见 `usage.currency`。`cost_status` 为 `pending` 或 `unavailable` 时，`cost` 为 `null`。`calculated` 表示已计算销售费用，实际扣款以平台账单为准。
 
 预付费调用在提交时预扣、完成后多退少补；配置为后付费的调用在结束后结算。
 明确无消耗的失败任务退款或不扣费；消耗缺失或提交结果未知时需要核查。

@@ -92,7 +92,7 @@ while time.monotonic() < deadline:
         asset = requests.get(model_url, timeout=120)
         asset.raise_for_status()
         Path(f"model{suffix}").write_bytes(asset.content)
-        print("目录金额:", result.get("amount_cny"))
+        print("费用:", result.get("usage"))
         break
     if status in {"failed", "submission_unknown"}:
         raise RuntimeError(f"任务 {task_id}: {status}, {result.get('error')}")
@@ -184,7 +184,7 @@ else:
 | `face_count` | integer | 否 | 默认 500000，范围 3000–1500000；`LowPoly` 不生效 |
 | `polygon_type` | string | 否 | 仅 `LowPoly`：`triangle`（默认）、`quadrilateral` |
 | `result_format` | string | 否 | `stl`、`usdz`、`fbx`，每次只指定一种 |
-| `include_cost` | boolean | 否 | 设为 `true`，在查询结果的 `usage` 中查看销售费用 |
+| `include_cost` | boolean | 否 | 保留用于兼容旧请求。查询默认返回 `usage` |
 
 ### multi_view_images
 
@@ -235,7 +235,11 @@ curl --request POST \
   "id": "<平台任务ID>",
   "object": "3d_job",
   "status": "completed",
-  "amount_cny": "2.4",
+  "usage": {
+    "cost": "2.4",
+    "currency": "CNY",
+    "cost_status": "calculated"
+  },
   "output": {
     "type": "glb",
     "model_url": "https://example.com/model.glb",
@@ -255,7 +259,7 @@ curl --request POST \
 | `data[].type` | 结果文件对应的模型格式，例如 `obj`、`glb` |
 | `data[].url` | 对应格式的下载地址；OBJ 可能以 ZIP 包提供，下载时保留实际扩展名 |
 | `data[].preview_image_url` | 对应结果的预览图，可为空 |
-| `amount_cny` | 按生成参数计算的人民币目录金额，不是最终销售扣款 |
+| `usage` | 销售费用，包含 `cost`、`currency` 和 `cost_status` |
 
 `data` 保留返回的所有格式；实际格式取决于生成模式与 `result_format`。
 所有结果文件就绪后返回 `completed`，下载链接有效期为 1 天，重新查询可获取新链接。
@@ -263,7 +267,7 @@ curl --request POST \
 ## 计费说明
 
 HY-3D 根据生成模式与附加参数计算目录金额，按 **1 积分 = ¥0.12** 换算。
-查询接口可能不返回 `credits_consumed`，调用方不应把该字段缺失视为免费。
+`usage.cost` 为十进制字符串。`cost_status` 为 `pending` 或 `unavailable` 时，`cost` 为 `null`。`calculated` 表示已计算销售费用，实际扣款以平台账单为准。
 
 | 模式 | 基础积分 | 人民币目录金额 |
 | --- | --- | --- |
