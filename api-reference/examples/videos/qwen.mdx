@@ -71,13 +71,13 @@ title: '通义万象视频生成示例'
 - **seed** (integer, 可选): 随机数种子，取值范围为[0, 2147483647]。未指定时，系统自动生成随机种子。若需提升生成结果的可复现性，建议固定seed值。请注意，由于模型生成具有概率性，即使使用相同 seed，也不能保证每次生成结果完全一致
   - 示例值：12345
 
-- **content.role** (string, 可选): 指定 content 元素的角色，用于区分不同场景下的输入。仅HappyHorse模型支持
+- **content.role** (string, 可选): 指定 content 元素的角色，用于区分不同场景下的输入。以下为 HappyHorse 的取值，HappyWan 的取值见本文对应章节
   - **HappyHorse i2v**：`"first_frame"`（默认值），仅1张首帧图像
   - **HappyHorse r2v**：`"reference_image"`，1~9张参考图像
   - **HappyHorse video-edit**：`"video"`（必传1个）+ `"reference_image"`（0~5个）
   - 示例值："first_frame"
 
-- **content.video_url.url** (string, 可选): 输入视频的公网可访问的HTTP/HTTPS链接。仅HappyHorse video-edit支持
+- **content.video_url.url** (string, 可选): 输入视频的公网可访问的HTTP/HTTPS链接。以下为 HappyHorse video-edit 的限制，HappyWan 的用法见本文对应章节
   - **格式**: MP4、MOV（建议H.264编码）
   - **时长**: 3~60秒
   - **文件大小**: 不超过100MB
@@ -2783,6 +2783,163 @@ const result = await createReferenceVideo(
 2. **参考视频**: 1-3个参考视频，通过 `role: "reference_video"` 标识
 
 模型将根据参考视频的内容特征和文本描述，生成融合了参考视频风格的新视频。
+
+## HappyWan 视频生成示例
+
+使用 `model: "happywan"` 通过 `POST /v1/videos` 创建异步任务。支持文生视频、首帧或尾帧生视频、首尾帧生视频、图像／视频／音频参考、视频编辑和延长。
+
+### HappyWan 参数
+
+| 参数 | 类型 | 说明 |
+| --- | --- | --- |
+| `model` | string | 必填，固定为 `happywan`。 |
+| `prompt` | string | 文生视频必填。也可以在 `content` 中使用 `{"type":"text","text":"视频描述"}`。建议只选一种写法。 |
+| `resolution` | string | 输出清晰度档位，可用 `480p`、`720p`、`1080p`。指定档位后，实际宽高像素还取决于画面比例。 |
+| `ratio` | string | 输出宽高比，例如 `16:9`、`9:16`、`1:1`。编辑和延长使用 `adaptive`，省略时平台会自动设置。 |
+| `duration` | integer | 期望输出时长，单位为秒，可填 `2`～`45` 或 `-1`（自动）。编辑仅可省略或填 `-1`。也可使用字符串 `seconds`，建议只传其中一项。 |
+| `omni_reference_task_type` | string | `auto` 由模型根据素材选择任务，文生及首尾帧可省略此项。主动指定参考、编辑和延长时分别使用 `reference`、`edit`、`extend`。 |
+| `content` | array | 输入素材或提示词。素材的类型和角色见下表。 |
+| `generate_audio` | boolean | `true` 生成有声视频，`false` 生成无声视频。参考音频通过 `content` 单独传入。 |
+| `return_last_frame` | boolean | `true` 时请求返回尾帧图像，从完成响应的 `content.last_frame_url` 读取。 |
+| `output_format` | string | 输出容器格式，支持 `mp4`、`mov`。 |
+| `watermark` | boolean | 控制输出视频是否添加水印。 |
+
+HappyWan 不支持 `prompt_extend`。
+
+| 素材 | `content[].type` | `content[].role` | 素材地址字段 |
+| --- | --- | --- | --- |
+| 首帧、尾帧、参考图 | `image_url` 或 `image_base64` | `first_frame`、`last_frame` 或 `reference_image` | `image_url.url` |
+| 参考视频、待编辑或延长的视频 | `video_url` | `reference_video` | `video_url.url` |
+| 参考音频 | `audio_url` 或 `audio_base64` | `reference_audio` | `audio_url.url` |
+
+URL 使用平台可访问的 HTTPS 地址。图片及音频的 Base64 值放在相应的 `*.url` 字段，格式例如 `data:image/png;base64,...` 或 `data:audio/mpeg;base64,...`。视频输入使用 URL。
+
+首帧和尾帧各最多一张，可单独传入或同时传入。首尾帧不能和参考素材混用。平台对参考素材分别校验最多 50 张图片、10 个视频和 10 个音频。编辑至少需要一个视频，延长仅接受参考视频。
+
+### 创建任务
+
+示例素材地址请替换为自己的可访问地址。接口返回任务 `id`，用它查询状态。
+
+<CodeGroup>
+
+```bash 文生视频
+curl -sS https://model-api.skyengine.com.cn/v1/videos \
+  -H "Authorization: Bearer $API_KEY" \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "model": "happywan",
+    "prompt": "固定机位拍摄一朵白云从晴朗的蓝天缓缓飘过",
+    "resolution": "1080p",
+    "ratio": "16:9",
+    "duration": 2,
+    "generate_audio": false
+  }'
+```
+
+```bash 首尾帧
+curl -sS https://model-api.skyengine.com.cn/v1/videos \
+  -H "Authorization: Bearer $API_KEY" \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "model": "happywan",
+    "prompt": "从首帧平滑过渡到尾帧",
+    "resolution": "720p",
+    "duration": 2,
+    "return_last_frame": true,
+    "content": [
+      {"type":"image_url","role":"first_frame","image_url":{"url":"https://example.com/start.png"}},
+      {"type":"image_url","role":"last_frame","image_url":{"url":"https://example.com/end.png"}}
+    ]
+  }'
+```
+
+```bash 视频和音频参考
+curl -sS https://model-api.skyengine.com.cn/v1/videos \
+  -H "Authorization: Bearer $API_KEY" \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "model": "happywan",
+    "prompt": "参考视频中的天空和云朵，结合参考音频生成有声视频",
+    "omni_reference_task_type": "reference",
+    "resolution": "480p",
+    "duration": 2,
+    "generate_audio": true,
+    "content": [
+      {"type":"video_url","role":"reference_video","video_url":{"url":"https://example.com/cloud.mp4"}},
+      {"type":"audio_url","role":"reference_audio","audio_url":{"url":"https://example.com/ambience.mp3"}}
+    ]
+  }'
+```
+
+```bash 视频编辑
+curl -sS https://model-api.skyengine.com.cn/v1/videos \
+  -H "Authorization: Bearer $API_KEY" \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "model": "happywan",
+    "prompt": "把天空改成暖橙色，保留云朵和机位",
+    "omni_reference_task_type": "edit",
+    "resolution": "480p",
+    "duration": -1,
+    "output_format": "mov",
+    "content": [
+      {"type":"video_url","role":"reference_video","video_url":{"url":"https://example.com/cloud.mp4"}}
+    ]
+  }'
+```
+
+```bash 视频延长
+curl -sS https://model-api.skyengine.com.cn/v1/videos \
+  -H "Authorization: Bearer $API_KEY" \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "model": "happywan",
+    "prompt": "从视频尾部续写，保持云朵向右移动",
+    "omni_reference_task_type": "extend",
+    "resolution": "480p",
+    "duration": 2,
+    "content": [
+      {"type":"video_url","role":"reference_video","video_url":{"url":"https://example.com/cloud.mp4"}}
+    ]
+  }'
+```
+
+</CodeGroup>
+
+### 查询结果与费用
+
+```bash
+curl -sS "https://model-api.skyengine.com.cn/v1/videos/$VIDEO_ID" \
+  -H "Authorization: Bearer $API_KEY"
+```
+
+任务为 `completed` 时，从 `url` 下载视频。以下是 480p 编辑请求完成后的字段示例。
+
+```json
+{
+  "id": "<VIDEO_ID>",
+  "status": "completed",
+  "url": "https://example.com/output.mov",
+  "resolution": "480p",
+  "output_format": "mov",
+  "usage": {
+    "input_video_milliseconds": 2000,
+    "output_video_milliseconds": 2000
+  }
+}
+```
+
+输入视频和输出视频分别按实际用量结算，两项单价都由输出清晰度档位决定。费用按毫秒换算为秒，直接使用 `usage` 返回的用量。
+
+| 输出档位 | 输入视频（元／秒） | 输出视频（元／秒） |
+| --- | ---: | ---: |
+| 480p | 0.30 | 0.30 |
+| 720p | 0.60 | 0.60 |
+| 1080p | 1.20 | 1.20 |
+
+上例使用 2 秒输入视频并生成 2 秒 480p 视频，合计 ¥1.20。没有视频输入的请求只按输出视频时长计费。
+
+参考资料：[HappyWan 模型与定价](https://help.aliyun.com/zh/model-studio/happywan)。
 
 ## HappyHorse 视频生成模型
 

@@ -9,6 +9,39 @@ description: "使用开天 TTS 将文本合成为 WAV 音频"
 
 使用前，请确保 API Key 已开通该模型。可以通过 `GET /v1/models` 检查当前 API Key 是否能看到 `ktian-speechv4.3`。
 
+## 零样本音色复刻
+
+使用已开通零样本复刻的开天模型，通过同一个 `/v1/audio/speech` 接口提交参考录音、录音原文和要合成的新文本。例如，模型 `ktian-speech-v4.3-20261124` 的调用方式如下。
+
+```python
+import base64
+import os
+from pathlib import Path
+
+import requests
+
+reference = base64.b64encode(Path("reference.wav").read_bytes()).decode("ascii")
+response = requests.post(
+    "https://model-api.skyengine.com.cn/v1/audio/speech",
+    headers={"Authorization": f"Bearer {os.environ['SKYENGINE_API_KEY']}"},
+    json={
+        "model": "ktian-speech-v4.3-20261124",
+        "input": "小友留步，老夫还有一事相托。",
+        "stream": False,
+        "response_format": "wav",
+        "model_extra": {"zero_shot": {
+            "prompt_text": "这里填写参考录音的实际原文。",
+            "prompt_audio_base64": reference,
+        }},
+    },
+    timeout=90,
+)
+response.raise_for_status()
+print(response.json()["url"])
+```
+
+参考录音支持 1–15 秒、8–48 kHz、单声道或双声道的 PCM16 WAV。`input` 和 `prompt_text` 各最多 100 个字符。音色由参考录音决定，请省略 `voice`。复刻使用固定语速 `1.0`，以非流式方式返回 WAV 文件的 `url`。
+
 ## 请求示例
 
 非流式请求会在音频生成并转存完成后返回 JSON。使用响应中的 `url` 下载或播放音频；响应本身不是音频二进制。
