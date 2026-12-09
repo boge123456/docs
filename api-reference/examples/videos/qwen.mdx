@@ -2820,9 +2820,9 @@ URL 使用平台可访问的 HTTPS 地址。图片及音频的 Base64 值放在�
 
 示例素材地址请替换为自己的可访问地址。接口返回任务 `id`，用它查询状态。
 
-<CodeGroup>
+#### 文生视频
 
-```bash 文生视频
+```bash
 curl -sS https://model-api.skyengine.com.cn/v1/videos \
   -H "Authorization: Bearer $API_KEY" \
   -H 'Content-Type: application/json' \
@@ -2836,7 +2836,9 @@ curl -sS https://model-api.skyengine.com.cn/v1/videos \
   }'
 ```
 
-```bash 首尾帧
+#### 首尾帧
+
+```bash
 curl -sS https://model-api.skyengine.com.cn/v1/videos \
   -H "Authorization: Bearer $API_KEY" \
   -H 'Content-Type: application/json' \
@@ -2853,7 +2855,9 @@ curl -sS https://model-api.skyengine.com.cn/v1/videos \
   }'
 ```
 
-```bash 视频和音频参考
+#### 视频和音频参考
+
+```bash
 curl -sS https://model-api.skyengine.com.cn/v1/videos \
   -H "Authorization: Bearer $API_KEY" \
   -H 'Content-Type: application/json' \
@@ -2871,7 +2875,9 @@ curl -sS https://model-api.skyengine.com.cn/v1/videos \
   }'
 ```
 
-```bash 视频编辑
+#### 视频编辑
+
+```bash
 curl -sS https://model-api.skyengine.com.cn/v1/videos \
   -H "Authorization: Bearer $API_KEY" \
   -H 'Content-Type: application/json' \
@@ -2888,7 +2894,9 @@ curl -sS https://model-api.skyengine.com.cn/v1/videos \
   }'
 ```
 
-```bash 视频延长
+#### 视频延长
+
+```bash
 curl -sS https://model-api.skyengine.com.cn/v1/videos \
   -H "Authorization: Bearer $API_KEY" \
   -H 'Content-Type: application/json' \
@@ -2903,8 +2911,6 @@ curl -sS https://model-api.skyengine.com.cn/v1/videos \
     ]
   }'
 ```
-
-</CodeGroup>
 
 ### 查询结果与费用
 
