@@ -1,6 +1,6 @@
 ---
 title: 'Nano Banana (Gemini) 图片生成'
-description: '使用 Nano Banana 2.1、Nano Banana 2 和 Pro 进行文生图、参考图编辑及多图合成，包含参数矩阵、图片保存和用量说明'
+description: '使用 Nano Banana 系列生成和编辑图片，包含 Nano Banana 3 的透明 PNG、蒙版编辑、专用超分与可编辑 SVG 原生示例'
 ---
 
 # Nano Banana 图片生成
@@ -9,7 +9,7 @@ description: '使用 Nano Banana 2.1、Nano Banana 2 和 Pro 进行文生图、�
 
 ## 模型与接口
 
-请求中使用平台模型名：`gemini-nano-banana-2.1`、`nano-banana-2` 或 `nano-banana-pro`。可调用的模型以你的 API Key 查询 `/v1/models` 的结果为准。
+可调用的模型以 API Key 查询 `/v1/models` 的结果为准。Nano Banana 3 的新增参数使用 [Gemini 原生接口](#nano-banana-3-原生示例)，模型名为 `gemini-nano-banana-3`。本页同步和异步图片入口示例使用 `gemini-nano-banana-2.1`、`nano-banana-2` 和 `nano-banana-pro`。
 
 | 使用方式 | 方法与路径 | 请求与结果 |
 | --- | --- | --- |
@@ -253,6 +253,141 @@ curl --request POST 'https://model-api.skyengine.com.cn/v1beta/models/gemini-nan
 
 原生参考图使用 `parts[].inlineData`：`mimeType` 填图片 MIME 类型，`data` 填裸 base64。多轮编辑时通过 `contents` 提交完整历史，保留模型返回的图片和其他必要内容，不仅发送上一轮的文字描述。
 
+## Nano Banana 3 原生示例
+
+下面四个示例使用 `gemini-nano-banana-3`。选择一个请求体保存为 `request.json`，再调用 Gemini 原生接口：
+
+```bash cURL
+curl --fail-with-body --request POST 'https://model-api.skyengine.com.cn/v1beta/models/gemini-nano-banana-3:generateContent' \
+  --header "Authorization: Bearer $TOKENOPS_API_KEY" \
+  --header 'Content-Type: application/json' \
+  --data-binary @request.json \
+  --max-time 300 \
+  --output native-result.json
+```
+
+如果示例需要输入图片，把文件编码为裸 base64，并替换请求体中的占位值。下面的命令会输出可直接填入 `inlineData.data` 的字符串：
+
+```bash
+base64 < input.png | tr -d '\r\n'
+```
+
+<CodeGroup>
+
+```json 透明 PNG
+{
+  "contents": [
+    { "role": "user", "parts": [{ "text": "生成一枚黄色香蕉图标，背景完全透明，四周留白，无文字" }] }
+  ],
+  "generationConfig": {
+    "responseModalities": ["IMAGE"],
+    "imageConfig": {
+      "aspectRatio": "1:1",
+      "imageSize": "1K",
+      "background": "TRANSPARENT",
+      "imageOutputOptions": { "mimeType": "image/png" }
+    }
+  }
+}
+```
+
+```json 蒙版编辑
+{
+  "contents": [
+    {
+      "role": "user",
+      "parts": [
+        {
+          "inlineData": { "mimeType": "image/png", "data": "BASE_IMAGE_BASE64" },
+          "imageMetadata": { "referenceType": "BASE_IMAGE" }
+        },
+        {
+          "inlineData": { "mimeType": "image/png", "data": "MASK_IMAGE_BASE64" },
+          "imageMetadata": { "referenceType": "MASK" }
+        },
+        { "text": "将蒙版内的红色方块改为蓝色，保留其余区域" }
+      ]
+    }
+  ],
+  "generationConfig": {
+    "responseModalities": ["TEXT", "IMAGE"],
+    "imageConfig": {
+      "imageOutputOptions": { "mimeType": "image/png" }
+    }
+  }
+}
+```
+
+```json 专用超分
+{
+  "contents": [
+    {
+      "role": "user",
+      "parts": [
+        { "inlineData": { "mimeType": "image/png", "data": "SOURCE_IMAGE_BASE64" } }
+      ]
+    }
+  ],
+  "generationConfig": {
+    "responseModalities": ["IMAGE"],
+    "imageConfig": {
+      "task": "UPSCALE",
+      "imageSize": "2K",
+      "imageOutputOptions": { "mimeType": "image/png" }
+    }
+  }
+}
+```
+
+```json 可编辑 SVG
+{
+  "contents": [
+    {
+      "role": "user",
+      "parts": [{ "text": "创建分层海报，保留可编辑标题 BANANA，并将浅蓝背景与黄色香蕉放在不同图层" }]
+    }
+  ],
+  "generationConfig": {
+    "responseModalities": ["TEXT", "IMAGE"],
+    "imageConfig": {
+      "task": "SVG_LAYERING",
+      "imageSize": "1K",
+      "aspectRatio": "1:1"
+    }
+  }
+}
+```
+
+</CodeGroup>
+
+- **透明 PNG**：同时设置 `background: "TRANSPARENT"` 和 `imageOutputOptions.mimeType: "image/png"`，返回带 alpha 通道的 PNG。
+- **蒙版编辑**：使用尺寸相同的原图和二值 PNG 蒙版。白色区域允许编辑，黑色区域用于保留。编辑结果沿用原图尺寸。
+- **专用超分**：请求只携带输入图片和超分配置，保留原图宽高比。实际尺寸由输入尺寸和目标档位共同决定，例如 512×512 输入使用 `2K` 档位可能返回 1024×1024。以解码后的像素尺寸为准。
+- **可编辑 SVG**：按 MIME 类型读取 `image/svg+xml` 和独立的 `image/png` 预览。若响应只有 PNG，调用方只能取得预览图。
+
+用下面的脚本遍历候选结果，保存最终图片中的 PNG 和 SVG：
+
+```python
+import base64
+import json
+from pathlib import Path
+
+result = json.loads(Path("native-result.json").read_text(encoding="utf-8"))
+extensions = {"image/png": "png", "image/svg+xml": "svg"}
+
+for candidate_index, candidate in enumerate(result.get("candidates", [])):
+    for part_index, part in enumerate(candidate.get("content", {}).get("parts", [])):
+        if part.get("thought"):
+            continue
+        inline = part.get("inlineData", {})
+        extension = extensions.get(inline.get("mimeType"))
+        if extension and inline.get("data"):
+            path = Path(f"output-{candidate_index}-{part_index}.{extension}")
+            path.write_bytes(base64.b64decode(inline["data"], validate=True))
+
+print(result.get("usageMetadata", {}))
+```
+
 ## 常见问题
 
 - **HTTP 400**：检查模型名、非空 prompt、`n=1`、未启用流式，以及模型支持的分辨率和比例。不要给 2.1 传 `512`。
@@ -266,3 +401,4 @@ curl --request POST 'https://model-api.skyengine.com.cn/v1beta/models/gemini-nan
 - [Google Gemini 图片生成](https://ai.google.dev/gemini-api/docs/generate-content/image-generation)
 - [Google Vertex 图片生成](https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/capabilities/image-generation)
 - [Nano Banana 2.1 模型说明](https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/gemini/nano-banana-2-1)
+- [Nano Banana 3 开发指南](https://docs.cloud.google.com/gemini/platform/models/guides/gemini-nano-banana-3)
