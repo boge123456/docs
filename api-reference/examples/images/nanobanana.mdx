@@ -1,6 +1,6 @@
 ---
 title: 'Nano Banana (Gemini) 图片生成'
-description: '使用 Nano Banana 系列生成和编辑图片，包含 Nano Banana 3 的透明 PNG、蒙版编辑、专用超分与可编辑 SVG 原生示例'
+description: '使用 Nano Banana 系列生成和编辑图片，包含 Nano Banana 3 的透明 PNG、蒙版编辑、专用超分、PNG 图层拆分与可编辑 SVG 原生示例'
 ---
 
 # Nano Banana 图片生成
@@ -255,7 +255,7 @@ curl --request POST 'https://model-api.skyengine.com.cn/v1beta/models/gemini-nan
 
 ## Nano Banana 3 原生示例
 
-下面四个示例使用 `gemini-nano-banana-3`。选择一个请求体保存为 `request.json`，再调用 Gemini 原生接口：
+下面的示例使用 `gemini-nano-banana-3`。选择一个请求体保存为 `request.json`，再调用 Gemini 原生接口：
 
 ```bash cURL
 curl --fail-with-body --request POST 'https://model-api.skyengine.com.cn/v1beta/models/gemini-nano-banana-3:generateContent' \
@@ -283,6 +283,28 @@ base64 < input.png | tr -d '\r\n'
     "responseModalities": ["IMAGE"],
     "imageConfig": {
       "aspectRatio": "1:1",
+      "imageSize": "1K",
+      "background": "TRANSPARENT",
+      "imageOutputOptions": { "mimeType": "image/png" }
+    }
+  }
+}
+```
+
+```json 参考图抠图
+{
+  "contents": [
+    {
+      "role": "user",
+      "parts": [
+        { "inlineData": { "mimeType": "image/png", "data": "SOURCE_IMAGE_BASE64" } },
+        { "text": "从参考图中提取中央的黄色背包，保留轮廓、颜色和纹理，移除背景及其余物体，输出透明 PNG。" }
+      ]
+    }
+  ],
+  "generationConfig": {
+    "responseModalities": ["IMAGE"],
+    "imageConfig": {
       "imageSize": "1K",
       "background": "TRANSPARENT",
       "imageOutputOptions": { "mimeType": "image/png" }
@@ -339,6 +361,31 @@ base64 < input.png | tr -d '\r\n'
 }
 ```
 
+```json 栅格图层拆分
+{
+  "contents": [
+    {
+      "role": "user",
+      "parts": [
+        { "inlineData": { "mimeType": "image/png", "data": "SCENE_IMAGE_BASE64" } },
+        {
+          "text": "将这张合成图从后往前拆成独立 PNG 图层。先返回一张不透明背景图，移除前景物体并补齐被遮挡的背景。再把每个前景物体分别输出为透明 PNG。所有图层保持相同画布尺寸及原始位置，可以直接叠加。"
+        }
+      ]
+    }
+  ],
+  "generationConfig": {
+    "responseModalities": ["TEXT", "IMAGE"],
+    "thinkingConfig": { "thinkingLevel": "HIGH" },
+    "imageConfig": {
+      "imageSize": "1K",
+      "background": "AUTO",
+      "imageOutputOptions": { "mimeType": "image/png" }
+    }
+  }
+}
+```
+
 ```json 可编辑 SVG
 {
   "contents": [
@@ -358,12 +405,35 @@ base64 < input.png | tr -d '\r\n'
 }
 ```
 
+```json 图转 SVG
+{
+  "contents": [
+    {
+      "role": "user",
+      "parts": [
+        { "inlineData": { "mimeType": "image/png", "data": "POSTER_IMAGE_BASE64" } },
+        { "text": "将参考海报转换为可编辑的分层 SVG，保留版式，将标题保留为可编辑文字，并将背景与前景图形分层。" }
+      ]
+    }
+  ],
+  "generationConfig": {
+    "responseModalities": ["TEXT", "IMAGE"],
+    "imageConfig": {
+      "task": "SVG_LAYERING",
+      "imageSize": "1K"
+    }
+  }
+}
+```
+
 </CodeGroup>
 
 - **透明 PNG**：同时设置 `background: "TRANSPARENT"` 和 `imageOutputOptions.mimeType: "image/png"`，返回带 alpha 通道的 PNG。
+- **参考图抠图**：先提供原图，再用文字指出要提取的主体。响应为带 alpha 通道的 PNG。
 - **蒙版编辑**：使用尺寸相同的原图和二值 PNG 蒙版。白色区域允许编辑，黑色区域用于保留。编辑结果沿用原图尺寸。
 - **专用超分**：请求只携带输入图片和超分配置，保留原图宽高比。实际尺寸由输入尺寸和目标档位共同决定，例如 512×512 输入使用 `2K` 档位可能返回 1024×1024。以解码后的像素尺寸为准。
-- **可编辑 SVG**：按 MIME 类型读取 `image/svg+xml` 和独立的 `image/png` 预览。若响应只有 PNG，调用方只能取得预览图。
+- **栅格图层拆分**：通过提示词指定拆层和输出顺序。使用 `background: "AUTO"` 保留不透明背景，并让前景图层保留 alpha 通道。遍历并依次保存返回的最终 PNG 部分即可取得图层，每张生成图层按实际输出分辨率计量。
+- **文生 SVG 与图转 SVG**：都使用 `task: "SVG_LAYERING"`。图转 SVG 支持输入 PNG、JPEG 或 WebP，请让 `mimeType` 与原图格式一致。按 MIME 类型读取 `image/svg+xml` 和独立的 `image/png` 预览。若响应只有 PNG，调用方只能取得预览图。
 
 用下面的脚本遍历候选结果，保存最终图片中的 PNG 和 SVG：
 
@@ -402,3 +472,4 @@ print(result.get("usageMetadata", {}))
 - [Google Vertex 图片生成](https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/capabilities/image-generation)
 - [Nano Banana 2.1 模型说明](https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/gemini/nano-banana-2-1)
 - [Nano Banana 3 开发指南](https://docs.cloud.google.com/gemini/platform/models/guides/gemini-nano-banana-3)
+- [Google 栅格图层拆分指南](https://docs.cloud.google.com/gemini/platform/models/capabilities/transparent-images#decompose_an_image_into_raster_layers)
