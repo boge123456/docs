@@ -1,0 +1,141 @@
+---
+title: 'MAGI-2 视频生成示例'
+description: '通过平台视频 API 生成 1080p 视频，支持文生视频和图像、视频、音频参考。'
+---
+
+MAGI-2 支持文生视频，以及使用参考图片、视频和音频生成新视频。通过 `POST /v1/videos` 创建任务，再用任务 ID 查询结果。
+
+<Note>
+首次调用建议使用 5 秒、16:9、1080p。请求使用 JSON，`duration` 填整数秒。
+</Note>
+
+## 文生视频
+
+```bash cURL
+curl --request POST \
+  --url https://model-api.skyengine.com.cn/v1/videos \
+  --header "Authorization: Bearer $TOKENOPS_API_KEY" \
+  --header 'Content-Type: application/json' \
+  --data '{
+    "model": "magi-2",
+    "content": [
+      {
+        "type": "text",
+        "text": "一朵白云在蓝天下缓慢向右飘动，镜头固定，配轻微风声。"
+      }
+    ],
+    "duration": 5,
+    "ratio": "16:9",
+    "resolution": "1080p",
+    "generate_audio": true
+  }'
+```
+
+创建成功后保存返回的字符串 `id`。任务进入 `pending` 后，可以通过查询接口追踪进度。
+
+## 使用素材库和 HTTPS 参考素材
+
+通过[素材管理 API](/api-reference/endpoint/assets)入库，等素材状态为 `Active`，再把返回的 `asset://ma_...` 填入对应媒体的 `url`。也可以直接使用服务端可访问的 HTTPS 文件直链。两种引用可以在同一个请求中混用。
+
+下面同时引用素材库里的图片和音频，以及 HTTPS 参考视频。请把示例地址替换为自己的素材。只需一种参考时，保留对应的媒体项和文本项即可。
+
+```bash cURL
+curl --request POST \
+  --url https://model-api.skyengine.com.cn/v1/videos \
+  --header "Authorization: Bearer $TOKENOPS_API_KEY" \
+  --header 'Content-Type: application/json' \
+  --data '{
+    "model": "magi-2",
+    "content": [
+      {
+        "type": "text",
+        "text": "保留参考图中的蓝底黄块，沿着参考视频的运动方向缓慢平移，参考音频的节奏。"
+      },
+      {
+        "type": "image_url",
+        "role": "reference_image",
+        "image_url": {"url": "asset://ma_0123456789abcdef01234567"}
+      },
+      {
+        "type": "video_url",
+        "role": "reference_video",
+        "video_url": {"url": "https://example.com/motion.mp4"}
+      },
+      {
+        "type": "audio_url",
+        "role": "reference_audio",
+        "audio_url": {"url": "asset://ma_89abcdef0123456789abcdef"}
+      }
+    ],
+    "duration": 5,
+    "ratio": "16:9",
+    "resolution": "1080p",
+    "generate_audio": false,
+    "prompt_extend": false
+  }'
+```
+
+<Warning>
+MAGI-2 读取素材入库时登记的 HTTPS 源地址。请确保源地址在生成期间仍可访问。如果入库时用了短期签名 URL，即使素材库显示 `Active`，签名到期后也可能无法生成。当前不会自动续签。
+</Warning>
+
+| 素材 | 字段 | 数量与时长 |
+| --- | --- | --- |
+| 图片 | `image_url.url` | 最多 10 张 |
+| 视频 | `video_url.url` | 最多 5 段，单段 2～30 秒，合计不超过 30 秒 |
+| 音频 | `audio_url.url` | 最多 5 段，合计不超过 30 秒 |
+
+HTTPS 地址可含签名查询参数，服务端需能直接下载，且无需 Cookie 或额外请求头。
+
+## 查询任务和下载视频
+
+```bash cURL
+curl --request GET \
+  --url "https://model-api.skyengine.com.cn/v1/videos/$VIDEO_ID" \
+  --header "Authorization: Bearer $TOKENOPS_API_KEY"
+```
+
+将 `VIDEO_ID` 设为创建任务返回的 `id`。状态为 `pending` 或 `in_progress` 时继续轮询，建议每 10 秒查询一次。状态为 `completed` 时，从响应的 `url` 下载 MP4，并在 `expires_at` 指定的时间前保存。状态为 `failed` 时停止轮询并查看 `error`。
+
+```json
+{
+  "id": "123456789012345",
+  "object": "video.generation",
+  "status": "completed",
+  "resolution": "1080p",
+  "url": "https://example.com/generated-video.mp4",
+  "expires_at": 1797511385
+}
+```
+
+计费用量按成功任务的请求时长 `duration`（秒）计算。成片的实际播放时长可与请求时长有小幅差异。可使用创建请求响应头中的 `X-Trace-ID` 查询账单。
+
+```bash cURL
+curl --get 'https://model-api.skyengine.com.cn/v1/usage' \
+  --header "Authorization: Bearer $TOKENOPS_API_KEY" \
+  --data-urlencode "request_id=$REQUEST_ID"
+```
+
+## 请求参数
+
+| 参数 | 类型 | 说明 |
+| --- | --- | --- |
+| `model` | string | 必填，使用 `magi-2` |
+| `content` | array | 示例使用一项非空文本，最多 15,000 个字符。可以追加普通图片、视频和音频参考 |
+| `duration` | integer | 必填，平台接受 1～30 秒的正整数。分辨率、比例及素材组合须符合模型限制 |
+| `ratio` | string | 必填，显式指定宽高比，例如 `16:9` |
+| `resolution` | string | 仅支持 `1080p`，可省略 |
+| `generate_audio` | boolean | 可选，默认 `true`。设为 `false` 生成静音视频，仍可传参考音频 |
+| `prompt_extend` | boolean | 可选，是否启用提示词增强。省略时沿用模型默认设置 |
+| `seed` | integer | 可选。省略或传 `-1` 时随机选种子。也可指定 `0`～`4294967295` |
+| `watermark` | boolean | 可选，是否添加显式水印，默认 `false` |
+
+## 暂不支持
+
+- 指定首帧或尾帧（`first_frame`、`last_frame`），以及返回尾帧图片（`return_last_frame`）。
+- 视频编辑、视频延长、样片模式和离线批量生成。
+- 自动宽高比 `adaptive`、自动时长 `duration: -1`、字符串字段 `seconds`，以及 1080p 以外的分辨率。
+- Base64 Data URL、`multipart/form-data` 视频请求和直接使用供应商素材 ID。平台素材库创建的 `asset://ma_...` 可以使用。
+- 方舟 SDK 的原生视频任务路径。请用本页的 `/v1/videos` 创建和查询任务。
+
+参考：[小宿 MAGI-2 接入文档](https://docs.infra-agent.ai/zh/maasapi/api-reference/video/sand_magi_2/) · [Sand AI 原生 API](https://platform.sandai.cn/docs/api-reference/)
