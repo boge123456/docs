@@ -5,24 +5,25 @@ description: "使用 qwen-audio-3.1-captioner 异步转写音频、识别说话�
 
 `qwen-audio-3.1-captioner` 为音频或视频生成带时间戳的语音、说话人、音效和背景声标注，并返回整段录音的场景与情绪描述。需要单独获取人声和背景声时，可在提交任务时开启音轨分离。
 
-以下示例使用正式 API 地址。若在测试环境调用，请将 `BASE_URL` 设置为 `https://model-api-test.skyengine.com.cn`。请使用在目标环境已获得该模型调用权限的 API Key。`FILE_URL` 应是平台可直接下载的 HTTP(S) 地址。
+以下示例使用正式 API 地址。若在测试环境调用，请将 `BASE_URL` 设置为 `https://model-api-test.skyengine.com.cn`。请使用在目标环境已获得该模型调用权限的 API Key。请将示例中的 `file_url` 替换为平台可直接下载的 HTTP(S) 地址。
 
 ## 提交普通打标任务
 
-`POST /v1/audio/captioning` 接收一个文件。以下命令需要 `curl` 和 `jq`。
+`POST /v1/audio/captioning` 每次接收一个文件的 URL。
 
 ```bash
 export BASE_URL="https://model-api.skyengine.com.cn"
 export MODELHUB_API_KEY="<API-KEY>"
-export FILE_URL="https://example.com/interview.wav"
-export IDEMPOTENCY_KEY="interview-01-caption"
 
-jq -n --arg url "$FILE_URL" '{"model":"qwen-audio-3.1-captioner","file_url":$url,"channel_id":[0]}' |
-  curl --fail-with-body --silent --show-error "$BASE_URL/v1/audio/captioning" \
-    -H "Authorization: Bearer $MODELHUB_API_KEY" \
-    -H "Content-Type: application/json" \
-    -H "Idempotency-Key: $IDEMPOTENCY_KEY" \
-    --data-binary @-
+curl --request POST \
+  --url "$BASE_URL/v1/audio/captioning" \
+  --header "Authorization: Bearer $MODELHUB_API_KEY" \
+  --header 'Content-Type: application/json' \
+  --data '{
+    "model": "qwen-audio-3.1-captioner",
+    "file_url": "https://example.com/interview.wav",
+    "channel_id": [0]
+  }'
 ```
 
 提交成功返回 HTTP `202`，请保存响应中的 `task_id`。
@@ -35,27 +36,22 @@ jq -n --arg url "$FILE_URL" '{"model":"qwen-audio-3.1-captioner","file_url":$url
 }
 ```
 
-同一 API Key、相同请求参数和相同 `Idempotency-Key` 可用于重试同一个任务。一段新音频或一次不同设置的调用应使用新的幂等键。如果提交响应体未收到但响应头包含 `X-Task-ID`，可用该值查询。
-
 ## 提交音轨分离任务
 
 默认只生成标注。开启 `audio_separation_enabled` 时，输入须是单声道，处理声道为 `0`。`audio_separation_max_spk` 为可选的正整数。当检测到的说话人数超过上限时，任务仍返回标注，分离结果中 `separated` 为 `false`，`reason` 说明原因。
 
 ```bash
-export IDEMPOTENCY_KEY="interview-01-separate"
-
-jq -n --arg url "$FILE_URL" '{
-  model: "qwen-audio-3.1-captioner",
-  file_url: $url,
-  channel_id: [0],
-  audio_separation_enabled: true,
-  audio_separation_max_spk: 3
-}' |
-  curl --fail-with-body --silent --show-error "$BASE_URL/v1/audio/captioning" \
-    -H "Authorization: Bearer $MODELHUB_API_KEY" \
-    -H "Content-Type: application/json" \
-    -H "Idempotency-Key: $IDEMPOTENCY_KEY" \
-    --data-binary @-
+curl --request POST \
+  --url "$BASE_URL/v1/audio/captioning" \
+  --header "Authorization: Bearer $MODELHUB_API_KEY" \
+  --header 'Content-Type: application/json' \
+  --data '{
+    "model": "qwen-audio-3.1-captioner",
+    "file_url": "https://example.com/interview.wav",
+    "channel_id": [0],
+    "audio_separation_enabled": true,
+    "audio_separation_max_spk": 3
+  }'
 ```
 
 ## 查询并下载结果
@@ -65,10 +61,9 @@ jq -n --arg url "$FILE_URL" '{
 ```bash
 export TASK_ID="<TASK-ID>"
 
-curl --fail-with-body --silent --show-error "$BASE_URL/v1/audio/captioning/$TASK_ID" \
-  -H "Authorization: Bearer $MODELHUB_API_KEY" \
-  -o task.json
-jq '{status, usage, error}' task.json
+curl --request GET \
+  --url "$BASE_URL/v1/audio/captioning/$TASK_ID" \
+  --header "Authorization: Bearer $MODELHUB_API_KEY"
 ```
 
 任务成功后，使用 `result_url` 下载标注 JSON。分离成功时，还可从 `track_urls` 下载 WAV。下载时使用完整的签名链接。
@@ -90,16 +85,11 @@ jq '{status, usage, error}' task.json
 
 上面是分离成功的响应示例。普通打标和跳过分离时仍有 `result_url`，响应可省略 `track_urls`。
 
-```bash
-curl --fail --silent --show-error "$(jq -er '.result_url' task.json)" -o annotation.json
-jq '.transcripts[0].text.speech_segments[] | {start, end, text, speaker: .para.speaker_index}' annotation.json
+将 `<RESULT-URL>` 替换为 `result_url` 的完整值。下载分轨 WAV 时，将 `<TRACK-URL>` 替换为 `track_urls` 中对应的完整地址。
 
-stem_file_index=$(jq -r '.transcripts[0].text.stems_track_index // empty' annotation.json)
-if [ -n "$stem_file_index" ]; then
-  curl --fail --silent --show-error \
-    "$(jq -er --argjson index "$stem_file_index" '.track_urls[$index]' task.json)" \
-    -o separated.wav
-fi
+```bash
+curl --fail --output annotation.json '<RESULT-URL>'
+curl --fail --output separated.wav '<TRACK-URL>'
 ```
 
 每次成功查询返回的签名链接有效期为 24 小时。任务提交后 7 天内可查询并获取新链接。同一用户最多同时处理 5 个任务，标注 JSON 上限为 16 MiB，单个 WAV 上限为 64 MiB。
@@ -121,6 +111,10 @@ fi
 更多标注字段可参阅[百炼标注内容说明](https://help.aliyun.com/zh/model-studio/qwen-audio-asr-captioner-http-api)。
 
 分离成功时，`stems_track_index` 指向 `track_urls` 中的 WAV 文件位置，`audio_track_indices` 若返回，也使用 `track_urls` 的索引。WAV 可包含多个声道，`assignment.<说话人ID>.stem` 和 `noise_stem` 分别指向说话人声道和背景声道。文件索引与 WAV 声道编号都从 0 开始。例如 `stems_track_index` 为 `0`、`assignment.SPK_1.stem` 为 `1` 时，`SPK_1` 对应第一个下载文件中的第二个声道。
+
+## 安全重试（可选）
+
+需要在网络超时后重试提交时，可以加上 `--header "Idempotency-Key: <UNIQUE-KEY>"`。用同一 API Key、同一请求体和同一个幂等键重试，会得到原来的 `task_id`。提交新文件或变更参数时，使用新的幂等键。如果未收到提交响应体，但响应头里有 `X-Task-ID`，也可以用该值查询原任务。
 
 ## 用量与费用
 
