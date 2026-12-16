@@ -7,7 +7,109 @@ description: 'Kling 4.5 Preview、V3、V3 Omni、3.0 Turbo 与 V2.6 的视频生
 
 通过平台 `POST /v1/videos` 创建异步视频任务，使用返回的 `id` 查询进度，完成后下载视频。本文参数均放在 JSON 顶层；使用平台 API Key，不需要供应商密钥或供应商任务地址。
 
-可灵 4.5 Preview 的文生、图生和样片转成片调用方式见 [Kling 4.5 Preview](#kling-45-preview)。
+## Kling 4.5 Preview
+
+模型 ID 为 `kling-v4.5-preview`。通过 `POST /v1/videos` 提交请求，再用响应中的 `id` 查询进度和下载结果。调用前可通过 `GET /v1/models` 确认当前 API Key 可以使用该模型。
+
+### 模型规格
+
+| 参数 | 支持范围 |
+| --- | --- |
+| `duration` | 3–45 秒的整数，默认 10 秒 |
+| `resolution` | `1080p` 为默认档，`480p` 为样片。`720p`、`2k`、`4k` 由供应商超分输出，需有对应的计费档位 |
+| `ratio` | 文生视频支持 `21:9`、`16:9`、`4:3`、`1:1`、`3:4`、`9:16`。图生视频画幅由首帧决定 |
+| `generate_audio` | 固定生成音频，可省略此字段或传 `true` |
+| `output_format` | `mp4`，可省略 |
+
+### 文生视频
+
+下面的请求生成一段 3 秒、1080p 的有声视频。将 `<API-KEY>` 换成你的平台 API Key。
+
+```bash cURL
+curl --request POST \
+  --url https://model-api.skyengine.com.cn/v1/videos \
+  --header 'Authorization: Bearer <API-KEY>' \
+  --header 'Content-Type: application/json' \
+  --data '{
+    "model": "kling-v4.5-preview",
+    "prompt": "清晨的海岸，镜头缓慢向前推进，伴随轻柔的海浪声",
+    "duration": 3,
+    "resolution": "1080p",
+    "ratio": "16:9"
+  }'
+```
+
+### 首帧和首尾帧图生视频
+
+在 `content` 中使用 `image_url` 提交供应商可访问的 HTTP 或 HTTPS 图片地址。首帧 `first_frame` 必填，尾帧 `last_frame` 选填。需要指定结束画面时，同时传首帧和尾帧，各一张。仅传尾帧时，腾讯云会拒绝生成，查询任务会返回 `failed`。
+
+```json
+{
+  "model": "kling-v4.5-preview",
+  "prompt": "镜头沿海岸缓慢向前移动，最后停在灯塔全景",
+  "duration": 3,
+  "resolution": "1080p",
+  "content": [
+    {
+      "type": "image_url",
+      "role": "first_frame",
+      "image_url": { "url": "https://example.com/first-frame.png" }
+    },
+    {
+      "type": "image_url",
+      "role": "last_frame",
+      "image_url": { "url": "https://example.com/last-frame.png" }
+    }
+  ]
+}
+```
+
+### 生成 480p 样片并转为 1080p
+
+先在创建请求中传入 `"draft": true`。下面为文生样片，也可以按图生示例在 `content` 中提供首帧或首尾帧。
+
+```json
+{
+  "model": "kling-v4.5-preview",
+  "prompt": "清晨的海岸，镜头缓慢向前推进，伴随轻柔的海浪声",
+  "duration": 3,
+  "resolution": "480p",
+  "draft": true
+}
+```
+
+样片状态为 `completed` 后，在同一项目中创建第二个任务。将第一步返回的任务 `id` 填入 `draft_task.id`。请求只需模型、样片任务 ID 和目标分辨率，成片沿用样片时长和生成设置。
+
+```json
+{
+  "model": "kling-v4.5-preview",
+  "resolution": "1080p",
+  "content": [
+    { "type": "draft_task", "draft_task": { "id": "<DRAFT-TASK-ID>" } }
+  ]
+}
+```
+
+样片和成片分别按输出秒数计费。转成片时按样片创建时的原始输入区分文生与图生，并使用 1080p 档位。单价以当前模型的价格规则为准。
+
+### 查询和下载
+
+将 `<VIDEO-ID>` 换成待查询的任务 `id`。样片和成片使用各自的 ID。
+
+```bash cURL
+curl --request GET \
+  --url 'https://model-api.skyengine.com.cn/v1/videos/<VIDEO-ID>' \
+  --header 'Authorization: Bearer <API-KEY>'
+```
+
+`pending` 或 `in_progress` 时继续查询同一任务。`failed` 时查看响应中的 `error`。任务状态为 `completed` 后可读取响应中的 `url`，也可以调用下载接口。
+
+```bash cURL
+curl --location \
+  --url 'https://model-api.skyengine.com.cn/v1/videos/<VIDEO-ID>/content' \
+  --header 'Authorization: Bearer <API-KEY>' \
+  --output kling-4.5.mp4
+```
 
 ## 模型与能力矩阵
 
@@ -537,110 +639,6 @@ V3 / Turbo 不支持旧版 `camera_control`、`static_mask`、`dynamic_masks`、
 ```
 
 V2.6 的首帧使用 `reference_image`；旧适配路径不会将 `first_frame` 转成首帧。尾帧使用 `last_frame` / `end_frame`。`size` 可传 `1280x720`、`720x1280`、`1080x1080`，或用 `ratio` 推导；最终尺寸以结果为准。V2.6 不使用本文 V3 专用的 `duration`、`resolution`、`multi_prompt` 和 `elements` 调用方式。`generate_audio:true` 会请求有声视频，上游是否接受该模式组合以实际模型能力为准。
-
-## Kling 4.5 Preview
-
-模型 ID 为 `kling-v4.5-preview`。通过 `POST /v1/videos` 提交请求，再用响应中的 `id` 查询进度和下载结果。调用前可通过 `GET /v1/models` 确认当前 API Key 可以使用该模型。
-
-### 模型规格
-
-| 参数 | 支持范围 |
-| --- | --- |
-| `duration` | 3–45 秒的整数，默认 10 秒 |
-| `resolution` | `1080p` 为默认档，`480p` 为样片。`720p`、`2k`、`4k` 由供应商超分输出，需有对应的计费档位 |
-| `ratio` | 文生视频支持 `21:9`、`16:9`、`4:3`、`1:1`、`3:4`、`9:16`。图生视频画幅由首帧决定 |
-| `generate_audio` | 固定生成音频，可省略此字段或传 `true` |
-| `output_format` | `mp4`，可省略 |
-
-### 文生视频
-
-下面的请求生成一段 3 秒、1080p 的有声视频。将 `<API-KEY>` 换成你的平台 API Key。
-
-```bash cURL
-curl --request POST \
-  --url https://model-api.skyengine.com.cn/v1/videos \
-  --header 'Authorization: Bearer <API-KEY>' \
-  --header 'Content-Type: application/json' \
-  --data '{
-    "model": "kling-v4.5-preview",
-    "prompt": "清晨的海岸，镜头缓慢向前推进，伴随轻柔的海浪声",
-    "duration": 3,
-    "resolution": "1080p",
-    "ratio": "16:9"
-  }'
-```
-
-### 首帧和首尾帧图生视频
-
-在 `content` 中使用 `image_url` 提交供应商可访问的 HTTP 或 HTTPS 图片地址。首帧 `first_frame` 必填，尾帧 `last_frame` 选填。需要指定结束画面时，同时传首帧和尾帧，各一张。仅传尾帧时，腾讯云会拒绝生成，查询任务会返回 `failed`。
-
-```json
-{
-  "model": "kling-v4.5-preview",
-  "prompt": "镜头沿海岸缓慢向前移动，最后停在灯塔全景",
-  "duration": 3,
-  "resolution": "1080p",
-  "content": [
-    {
-      "type": "image_url",
-      "role": "first_frame",
-      "image_url": { "url": "https://example.com/first-frame.png" }
-    },
-    {
-      "type": "image_url",
-      "role": "last_frame",
-      "image_url": { "url": "https://example.com/last-frame.png" }
-    }
-  ]
-}
-```
-
-### 生成 480p 样片并转为 1080p
-
-先在创建请求中传入 `"draft": true`。下面为文生样片，也可以按图生示例在 `content` 中提供首帧或首尾帧。
-
-```json
-{
-  "model": "kling-v4.5-preview",
-  "prompt": "清晨的海岸，镜头缓慢向前推进，伴随轻柔的海浪声",
-  "duration": 3,
-  "resolution": "480p",
-  "draft": true
-}
-```
-
-样片状态为 `completed` 后，在同一项目中创建第二个任务。将第一步返回的任务 `id` 填入 `draft_task.id`。请求只需模型、样片任务 ID 和目标分辨率，成片沿用样片时长和生成设置。
-
-```json
-{
-  "model": "kling-v4.5-preview",
-  "resolution": "1080p",
-  "content": [
-    { "type": "draft_task", "draft_task": { "id": "<DRAFT-TASK-ID>" } }
-  ]
-}
-```
-
-样片和成片分别按输出秒数计费。转成片时按样片创建时的原始输入区分文生与图生，并使用 1080p 档位。单价以当前模型的价格规则为准。
-
-### 查询和下载
-
-将 `<VIDEO-ID>` 换成待查询的任务 `id`。样片和成片使用各自的 ID。
-
-```bash cURL
-curl --request GET \
-  --url 'https://model-api.skyengine.com.cn/v1/videos/<VIDEO-ID>' \
-  --header 'Authorization: Bearer <API-KEY>'
-```
-
-`pending` 或 `in_progress` 时继续查询同一任务。`failed` 时查看响应中的 `error`。任务状态为 `completed` 后可读取响应中的 `url`，也可以调用下载接口。
-
-```bash cURL
-curl --location \
-  --url 'https://model-api.skyengine.com.cn/v1/videos/<VIDEO-ID>/content' \
-  --header 'Authorization: Bearer <API-KEY>' \
-  --output kling-4.5.mp4
-```
 
 ## 参考文档
 
