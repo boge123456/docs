@@ -8,6 +8,12 @@
     "light": "#F8FAFC",
     "dark": "#0F172A"
   },
+  "redirects": [
+    {
+      "source": "/api-reference/examples/videos/kling-4-5-preview",
+      "destination": "/api-reference/examples/videos/kling"
+    }
+  ],
   "navigation": {
     "versions": [
       {
@@ -244,7 +250,6 @@
                       "api-reference/examples/videos/hailuo",
                       "api-reference/examples/videos/minimax-h3",
                       "api-reference/examples/videos/kling",
-                      "api-reference/examples/videos/kling-4-5-preview",
                       "api-reference/examples/videos/magi-2"
                     ]
                   },
