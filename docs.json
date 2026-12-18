@@ -208,6 +208,7 @@
                     "pages": [
                       "api-reference/examples/tools/openai-tools",
                       "api-reference/examples/tools/claude-tools",
+                      "api-reference/examples/tools/deepseek-web-tools",
                       "api-reference/examples/tools/gemini-tools"
                     ]
                   },

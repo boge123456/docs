@@ -1,0 +1,47 @@
+---
+title: "DeepSeek 网页搜索与抓取"
+description: "用 TokenOps API Key 调用与 DeepSeek 原厂兼容的 Search 和 Fetch API。"
+---
+
+使用有效的 TokenOps API Key，通过 `Authorization: Bearer` 鉴权。请求体沿用 DeepSeek 原厂格式，无需填写 `model`。
+
+## 搜索网页
+
+向 `POST /v1/tools/search` 提交 `query`。可选的 `count` 默认是 10，范围是 1～50。设置 `need_content: true` 可随搜索结果获取可用的页面正文。还可传入 `ori_question` 和 `localization`。
+
+```bash cURL
+curl https://model-api.skyengine.com.cn/v1/tools/search \
+  -H "Authorization: Bearer ${TOKENOPS_API_KEY}" \
+  -H "Content-Type: application/json" \
+  -d '{"query":"DeepSeek API site:api-docs.deepseek.com","count":3}'
+```
+
+每条结果可包含 `title`、`url`、`snippet`、`summary`、`content`、`site_name`、`site_icon`、`date`、`authority` 和 `rerank_score`。无匹配结果时返回 HTTP 200 和空数组。
+
+```json
+{"results":[]}
+```
+
+## 抓取网页
+
+向 `POST /v1/tools/fetch` 提交单个完整的 HTTP 或 HTTPS URL。响应包含页面的 `title` 和 Markdown 正文 `content`。
+
+```bash cURL
+curl https://model-api.skyengine.com.cn/v1/tools/fetch \
+  -H "Authorization: Bearer ${TOKENOPS_API_KEY}" \
+  -H "Content-Type: application/json" \
+  -d '{"url":"https://api-docs.deepseek.com/zh-cn/guides/search/"}'
+```
+
+```json
+{
+  "title": "网页搜索与抓取",
+  "content": "# 网页搜索与抓取\n\n正文示例"
+}
+```
+
+## 计费与错误
+
+Search 返回非空结果时计 1 次，Fetch 返回网页正文时计 1 次。空搜索结果和失败请求不计费。HTTP 404 表示抓取不到可用正文。遇到 HTTP 429 时退避后重试，响应含 `Retry-After` 时按该值等待。
+
+完整字段和上游错误说明见 [DeepSeek 官方指南](https://api-docs.deepseek.com/zh-cn/guides/search/)。
