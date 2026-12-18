@@ -1,9 +1,9 @@
 ---
 title: "DeepSeek 网页搜索与抓取"
-description: "用 TokenOps API Key 调用与 DeepSeek 原厂兼容的 Search 和 Fetch API。"
+description: "用 ModelHub API Key 调用与 DeepSeek 原厂兼容的 Search 和 Fetch API。"
 ---
 
-使用有效的 TokenOps API Key，通过 `Authorization: Bearer` 鉴权。请求体沿用 DeepSeek 原厂格式，无需填写 `model`。
+将有效的 ModelHub API Key 保存到环境变量 `SKYENGINE_API_KEY`，通过 `Authorization: Bearer` 鉴权。请求体沿用 DeepSeek 原厂格式，无需填写 `model`。
 
 ## 搜索网页
 
@@ -11,7 +11,7 @@ description: "用 TokenOps API Key 调用与 DeepSeek 原厂兼容的 Search 和
 
 ```bash cURL
 curl https://model-api.skyengine.com.cn/v1/tools/search \
-  -H "Authorization: Bearer ${TOKENOPS_API_KEY}" \
+  -H "Authorization: Bearer ${SKYENGINE_API_KEY}" \
   -H "Content-Type: application/json" \
   -d '{"query":"DeepSeek API site:api-docs.deepseek.com","count":3}'
 ```
@@ -28,7 +28,7 @@ curl https://model-api.skyengine.com.cn/v1/tools/search \
 
 ```bash cURL
 curl https://model-api.skyengine.com.cn/v1/tools/fetch \
-  -H "Authorization: Bearer ${TOKENOPS_API_KEY}" \
+  -H "Authorization: Bearer ${SKYENGINE_API_KEY}" \
   -H "Content-Type: application/json" \
   -d '{"url":"https://api-docs.deepseek.com/zh-cn/guides/search/"}'
 ```
