@@ -109,6 +109,801 @@ title: '通义万象视频生成示例'
 
 - **seconds** (string, 可选): 生成视频的时长，单位为秒。HappyHorse t2v/i2v/r2v 支持 3~15 秒，默认5秒。video-edit 不支持
 
+## HappyWan Prime 视频生成示例
+
+使用 `model: "happywan-prime"` 向 `POST /v1/videos` 提交异步任务。Prime 沿用 [HappyWan 的素材格式和任务类型](#happywan-参数)，支持文生视频、首尾帧、图片／视频／音频参考、编辑和延长，并增加 4K SDR 和 4K HDR 输出。
+
+### HappyWan Prime 参数
+
+| 参数 | 可选值 | 说明 |
+| --- | --- | --- |
+| `resolution` | `480p`、`720p`、`1080p`、`4k` | 默认 `1080p`。4K 仅在 Prime 上可用。 |
+| `dynamic_range` | `sdr`、`hdr` | 顶层字段，省略时为 `sdr`。使用 `hdr` 时必须选 `4k`。 |
+| `ratio` | 常规宽高比、`adaptive`、`UHD`、`DCI` | `UHD` 和 `DCI` 仅用于 4K。在文生示例中分别输出 3840 × 2160 和 4096 × 2160。传入首帧或尾帧时，4K 请求不可指定 `UHD`、`DCI` 或 `16:9`。编辑和延长使用 `adaptive`。 |
+| `output_format` | `mp4`、`mov` | 4K 只支持 `mp4`，可省略此字段。 |
+| `duration` | `2`～`45` 的整数或 `-1` | 单位为秒，`-1` 为自动时长。编辑时省略或填 `-1`。 |
+| `omni_reference_task_type` | `auto`、`reference`、`edit`、`extend` | 文生和首尾帧可省略。参考视频放在 `content` 中，使用 `type: "video_url"` 和 `role: "reference_video"`。 |
+
+### 4K SDR 文生视频
+
+省略 `dynamic_range` 即生成 SDR 视频。
+
+```bash
+curl -sS https://model-api.skyengine.com.cn/v1/videos \
+  -H "Authorization: Bearer $API_KEY" \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "model": "happywan-prime",
+    "prompt": "固定机位拍摄清晨湖面，薄雾缓慢向远处移动",
+    "resolution": "4k",
+    "ratio": "DCI",
+    "duration": 3
+  }'
+```
+
+### 4K HDR 文生视频
+
+```bash
+curl -sS https://model-api.skyengine.com.cn/v1/videos \
+  -H "Authorization: Bearer $API_KEY" \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "model": "happywan-prime",
+    "prompt": "镜头缓慢推向日出时的海岸，保留天空亮部和岩石阴影的细节",
+    "resolution": "4k",
+    "dynamic_range": "hdr",
+    "ratio": "UHD",
+    "duration": 3
+  }'
+```
+
+### 参考视频生成 4K HDR 视频
+
+将示例地址替换成平台可访问的 HTTPS 视频地址。
+
+```bash
+curl -sS https://model-api.skyengine.com.cn/v1/videos \
+  -H "Authorization: Bearer $API_KEY" \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "model": "happywan-prime",
+    "prompt": "参考视频1的运镜和海浪节奏，生成一段日落时的海岸镜头",
+    "resolution": "4k",
+    "dynamic_range": "hdr",
+    "ratio": "UHD",
+    "duration": 3,
+    "omni_reference_task_type": "reference",
+    "content": [
+      {
+        "type": "video_url",
+        "role": "reference_video",
+        "video_url": {"url": "https://example.com/coast.mp4"}
+      }
+    ]
+  }'
+```
+
+### HappyWan Prime 查询结果与计费
+
+提交成功后，用返回的任务 `id` 请求 `GET /v1/videos/{id}`。任务状态为 `completed` 时，从 `url` 下载视频，并查看 `resolution`、`dynamic_range` 及 `usage`。
+
+平台采用北京百炼人民币单价。输入视频和输出视频的单价都由**输出分辨率和动态范围**决定。按 `usage.input_video_milliseconds` 和 `usage.output_video_milliseconds` 的实际毫秒数折算为秒，分别计费并相加。无输入视频时只计输出。
+
+| 输出规格 | 输入视频（元／秒） | 输出视频（元／秒） |
+| --- | ---: | ---: |
+| 480p SDR | 0.27 | 0.45 |
+| 720p SDR | 0.54 | 0.90 |
+| 1080p SDR | 1.08 | 1.80 |
+| 4K SDR | 1.98 | 3.30 |
+| 4K HDR | 1.98 | 3.80 |
+
+例如，使用 2 秒参考视频生成 3 秒 4K HDR 视频，最终费用为 `2 × ¥1.98 + 3 × ¥3.80 = ¥15.36`。提交时的预扣金额可能高于实际费用，任务完成后按用量结算并退回差额。
+
+参考资料：[HappyWan Prime 模型与定价](https://help.aliyun.com/zh/model-studio/happywan-prime) · [HappyWan API 参考](https://help.aliyun.com/zh/model-studio/happywan-video-generation-api-reference)
+
+## HappyWan 视频生成示例
+
+使用 `model: "happywan"` 通过 `POST /v1/videos` 创建异步任务。支持文生视频、首帧或尾帧生视频、首尾帧生视频、图像／视频／音频参考、视频编辑和延长。
+
+### HappyWan 参数
+
+| 参数 | 类型 | 说明 |
+| --- | --- | --- |
+| `model` | string | 必填，固定为 `happywan`。 |
+| `prompt` | string | 文生视频必填。也可以在 `content` 中使用 `{"type":"text","text":"视频描述"}`。建议只选一种写法。 |
+| `resolution` | string | 输出清晰度档位，可用 `480p`、`720p`、`1080p`。指定档位后，实际宽高像素还取决于画面比例。 |
+| `ratio` | string | 输出宽高比，例如 `16:9`、`9:16`、`1:1`。编辑和延长使用 `adaptive`，省略时平台会自动设置。 |
+| `duration` | integer | 期望输出时长，单位为秒，可填 `2`～`45` 或 `-1`（自动）。编辑仅可省略或填 `-1`。也可使用字符串 `seconds`，建议只传其中一项。 |
+| `omni_reference_task_type` | string | `auto` 由模型根据素材选择任务，文生及首尾帧可省略此项。主动指定参考、编辑和延长时分别使用 `reference`、`edit`、`extend`。 |
+| `content` | array | 输入素材或提示词。素材的类型和角色见下表。 |
+| `generate_audio` | boolean | `true` 生成有声视频，`false` 生成无声视频。参考音频通过 `content` 单独传入。 |
+| `return_last_frame` | boolean | `true` 时请求返回尾帧图像，从完成响应的 `content.last_frame_url` 读取。 |
+| `output_format` | string | 输出容器格式，支持 `mp4`、`mov`。 |
+| `watermark` | boolean | 控制输出视频是否添加水印。 |
+
+HappyWan 不支持 `prompt_extend`。
+
+| 素材 | `content[].type` | `content[].role` | 素材地址字段 |
+| --- | --- | --- | --- |
+| 首帧、尾帧、参考图 | `image_url` 或 `image_base64` | `first_frame`、`last_frame` 或 `reference_image` | `image_url.url` |
+| 参考视频、待编辑或延长的视频 | `video_url` | `reference_video` | `video_url.url` |
+| 参考音频 | `audio_url` 或 `audio_base64` | `reference_audio` | `audio_url.url` |
+
+URL 使用平台可访问的 HTTPS 地址。图片及音频的 Base64 值放在相应的 `*.url` 字段，格式例如 `data:image/png;base64,...` 或 `data:audio/mpeg;base64,...`。视频输入使用 URL。
+
+首帧和尾帧各最多一张，可单独传入或同时传入。首尾帧不能和参考素材混用。平台对参考素材分别校验最多 50 张图片、10 个视频和 10 个音频。编辑至少需要一个视频，延长仅接受参考视频。
+
+### 创建任务
+
+示例素材地址请替换为自己的可访问地址。接口返回任务 `id`，用它查询状态。
+
+#### 文生视频
+
+```bash
+curl -sS https://model-api.skyengine.com.cn/v1/videos \
+  -H "Authorization: Bearer $API_KEY" \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "model": "happywan",
+    "prompt": "固定机位拍摄一朵白云从晴朗的蓝天缓缓飘过",
+    "resolution": "1080p",
+    "ratio": "16:9",
+    "duration": 2,
+    "generate_audio": false
+  }'
+```
+
+#### 首尾帧
+
+```bash
+curl -sS https://model-api.skyengine.com.cn/v1/videos \
+  -H "Authorization: Bearer $API_KEY" \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "model": "happywan",
+    "prompt": "从首帧平滑过渡到尾帧",
+    "resolution": "720p",
+    "duration": 2,
+    "return_last_frame": true,
+    "content": [
+      {"type":"image_url","role":"first_frame","image_url":{"url":"https://example.com/start.png"}},
+      {"type":"image_url","role":"last_frame","image_url":{"url":"https://example.com/end.png"}}
+    ]
+  }'
+```
+
+#### 视频和音频参考
+
+```bash
+curl -sS https://model-api.skyengine.com.cn/v1/videos \
+  -H "Authorization: Bearer $API_KEY" \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "model": "happywan",
+    "prompt": "参考视频中的天空和云朵，结合参考音频生成有声视频",
+    "omni_reference_task_type": "reference",
+    "resolution": "480p",
+    "duration": 2,
+    "generate_audio": true,
+    "content": [
+      {"type":"video_url","role":"reference_video","video_url":{"url":"https://example.com/cloud.mp4"}},
+      {"type":"audio_url","role":"reference_audio","audio_url":{"url":"https://example.com/ambience.mp3"}}
+    ]
+  }'
+```
+
+#### 视频编辑
+
+```bash
+curl -sS https://model-api.skyengine.com.cn/v1/videos \
+  -H "Authorization: Bearer $API_KEY" \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "model": "happywan",
+    "prompt": "把天空改成暖橙色，保留云朵和机位",
+    "omni_reference_task_type": "edit",
+    "resolution": "480p",
+    "duration": -1,
+    "output_format": "mov",
+    "content": [
+      {"type":"video_url","role":"reference_video","video_url":{"url":"https://example.com/cloud.mp4"}}
+    ]
+  }'
+```
+
+#### 视频延长
+
+```bash
+curl -sS https://model-api.skyengine.com.cn/v1/videos \
+  -H "Authorization: Bearer $API_KEY" \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "model": "happywan",
+    "prompt": "从视频尾部续写，保持云朵向右移动",
+    "omni_reference_task_type": "extend",
+    "resolution": "480p",
+    "duration": 2,
+    "content": [
+      {"type":"video_url","role":"reference_video","video_url":{"url":"https://example.com/cloud.mp4"}}
+    ]
+  }'
+```
+
+### 查询结果与费用
+
+```bash
+curl -sS "https://model-api.skyengine.com.cn/v1/videos/$VIDEO_ID" \
+  -H "Authorization: Bearer $API_KEY"
+```
+
+任务为 `completed` 时，从 `url` 下载视频。以下是 480p 编辑请求完成后的字段示例。
+
+```json
+{
+  "id": "<VIDEO_ID>",
+  "status": "completed",
+  "url": "https://example.com/output.mov",
+  "resolution": "480p",
+  "output_format": "mov",
+  "usage": {
+    "input_video_milliseconds": 2000,
+    "output_video_milliseconds": 2000
+  }
+}
+```
+
+输入视频和输出视频分别按实际用量结算，两项单价都由输出清晰度档位决定。费用按毫秒换算为秒，直接使用 `usage` 返回的用量。
+
+| 输出档位 | 输入视频（元／秒） | 输出视频（元／秒） |
+| --- | ---: | ---: |
+| 480p | 0.30 | 0.30 |
+| 720p | 0.60 | 0.60 |
+| 1080p | 1.20 | 1.20 |
+
+上例使用 2 秒输入视频并生成 2 秒 480p 视频，合计 ¥1.20。没有视频输入的请求只按输出视频时长计费。
+
+参考资料：[HappyWan 模型与定价](https://help.aliyun.com/zh/model-studio/happywan)。
+
+## HappyHorse 视频生成模型
+
+HappyHorse 是阿里云百炼的轻量级视频生成模型，提供文生视频、图生视频、参考生视频、视频编辑四种能力。
+
+### HappyHorse 模型列表
+
+| 模型名称 | 场景 | 功能简介 |
+|---------|------|----------|
+| **happyhorse-1.0-t2v** | 文生视频 | 输入文本提示词，生成物理真实、运动流畅的视频 |
+| **happyhorse-1.0-i2v** | 图生视频（首帧） | 以首帧图片为基础，通过文本描述引导，生成视频 |
+| **happyhorse-1.0-r2v** | 参考生视频 | 传入多张参考图像，将图像中的主体角色融合生成视频 |
+| **happyhorse-1.0-video-edit** | 视频编辑 | 输入视频与参考图，结合文本指令完成风格变换、局部替换等编辑任务 |
+
+### HappyHorse 通用说明
+
+- **输出分辨率**: 720P、1080P（默认1080P）
+- **输出时长**: 3~15秒（t2v/i2v/r2v），video-edit 由输入视频决定
+- **输出格式**: MP4 (H.264 编码)
+- **水印**: 默认添加 "Happy Horse" 水印
+- **调用方式**: 异步
+
+### 参数场景对照表
+
+| 参数 | t2v | i2v | r2v | video-edit |
+|------|:---:|:---:|:---:|:---:|
+| prompt | 必选 | 可选 | 必选 | 必选 |
+| content.image_url (first_frame) | - | 必选 | - | - |
+| content.image_url (reference_image) | - | - | 1~9张 | 0~5张 |
+| content.video_url (video) | - | - | - | 必选1个 |
+| resolution | 支持 | 支持 | 支持 | 支持 |
+| duration (seconds) | 3~15s | 3~15s | 3~15s | - |
+| ratio | 支持 | - | 支持 | - |
+| audio_setting | - | - | - | auto/origin |
+| watermark | 支持 | 支持 | 支持 | 支持 |
+| seed | 支持 | 支持 | 支持 | 支持 |
+
+---
+
+## HappyHorse 文生视频 (t2v) 示例
+
+<CodeGroup>
+
+```bash cURL
+curl --request POST \
+  --url https://model-api.skyengine.com.cn/v1/videos \
+  --header 'Authorization: Bearer <API-KEY>' \
+  --header 'Content-Type: application/json' \
+  --data '{
+    "model": "happyhorse-1.0-t2v",
+    "prompt": "一座由硬纸板和瓶盖搭建的微型城市，在夜晚焕发出生机。一列硬纸板火车缓缓驶过，小灯点缀其间，照亮前路。",
+    "resolution": "720P",
+    "ratio": "16:9",
+    "seconds": "5",
+    "watermark": false,
+    "seed": 42
+  }'
+```
+
+```python Python
+import requests
+
+API_KEY = "<API-KEY>"
+BASE_URL = "https://model-api.skyengine.com.cn/v1"
+
+def create_happyhorse_t2v(prompt, **kwargs):
+    """HappyHorse 文生视频"""
+    url = f"{BASE_URL}/videos"
+    headers = {
+        "Authorization": f"Bearer {API_KEY}",
+        "Content-Type": "application/json"
+    }
+
+    data = {
+        "model": "happyhorse-1.0-t2v",
+        "prompt": prompt
+    }
+
+    for key in ["resolution", "seconds", "ratio", "watermark", "seed"]:
+        if key in kwargs:
+            data[key] = kwargs[key]
+
+    response = requests.post(url, headers=headers, json=data)
+    if response.status_code == 200:
+        result = response.json()
+        print(f"任务ID: {result.get('id')}, 状态: {result.get('status')}")
+        return result
+    else:
+        print(f"错误: {response.status_code} - {response.text}")
+        return None
+
+# 使用示例
+result = create_happyhorse_t2v(
+    prompt="一座由硬纸板和瓶盖搭建的微型城市，在夜晚焕发出生机",
+    resolution="720P",
+    ratio="16:9",
+    seconds="5",
+    watermark=False,
+    seed=42
+)
+```
+
+```javascript JavaScript/Node.js
+const axios = require('axios');
+
+const API_KEY = '<API-KEY>';
+const BASE_URL = 'https://model-api.skyengine.com.cn/v1';
+
+async function createHappyhorseT2V(prompt, options = {}) {
+    const data = {
+        model: 'happyhorse-1.0-t2v',
+        prompt: prompt
+    };
+
+    ['resolution', 'seconds', 'ratio', 'watermark', 'seed'].forEach(key => {
+        if (options[key] !== undefined) data[key] = options[key];
+    });
+
+    try {
+        const response = await axios.post(`${BASE_URL}/videos`, data, {
+            headers: { 'Authorization': `Bearer ${API_KEY}`, 'Content-Type': 'application/json' }
+        });
+        console.log(`任务ID: ${response.data.id}, 状态: ${response.data.status}`);
+        return response.data;
+    } catch (error) {
+        console.error('任务创建失败:', error.response?.data || error.message);
+        return null;
+    }
+}
+
+// 使用示例
+const result = await createHappyhorseT2V(
+    '一座由硬纸板和瓶盖搭建的微型城市，在夜晚焕发出生机',
+    { resolution: '720P', ratio: '16:9', seconds: '5', watermark: false, seed: 42 }
+);
+```
+
+</CodeGroup>
+
+---
+
+## HappyHorse 图生视频-首帧 (i2v) 示例
+
+<CodeGroup>
+
+```bash cURL
+curl --request POST \
+  --url https://model-api.skyengine.com.cn/v1/videos \
+  --header 'Authorization: Bearer <API-KEY>' \
+  --header 'Content-Type: application/json' \
+  --data '{
+    "model": "happyhorse-1.0-i2v",
+    "content": [
+      {
+        "type": "text",
+        "text": "一只猫在草地上奔跑"
+      },
+      {
+        "type": "image_url",
+        "image_url": {
+          "url": "https://cdn.translate.alibaba.com/r/wanx-demo-1.png"
+        },
+        "role": "first_frame"
+      }
+    ],
+    "resolution": "1080P",
+    "seconds": "5",
+    "watermark": false
+  }'
+```
+
+```python Python
+def create_happyhorse_i2v(prompt, image_url, **kwargs):
+    """HappyHorse 图生视频（首帧）"""
+    url = f"{BASE_URL}/videos"
+    headers = {
+        "Authorization": f"Bearer {API_KEY}",
+        "Content-Type": "application/json"
+    }
+
+    data = {
+        "model": "happyhorse-1.0-i2v",
+        "content": [
+            {"type": "text", "text": prompt},
+            {
+                "type": "image_url",
+                "image_url": {"url": image_url},
+                "role": "first_frame"
+            }
+        ]
+    }
+
+    for key in ["resolution", "seconds", "watermark", "seed"]:
+        if key in kwargs:
+            data[key] = kwargs[key]
+
+    response = requests.post(url, headers=headers, json=data)
+    if response.status_code == 200:
+        result = response.json()
+        print(f"任务ID: {result.get('id')}, 状态: {result.get('status')}")
+        return result
+    else:
+        print(f"错误: {response.status_code} - {response.text}")
+        return None
+
+# 使用示例
+result = create_happyhorse_i2v(
+    prompt="一只猫在草地上奔跑",
+    image_url="https://cdn.translate.alibaba.com/r/wanx-demo-1.png",
+    resolution="1080P",
+    seconds="5"
+)
+```
+
+```javascript JavaScript/Node.js
+async function createHappyhorseI2V(prompt, imageUrl, options = {}) {
+    const data = {
+        model: 'happyhorse-1.0-i2v',
+        content: [
+            { type: 'text', text: prompt },
+            {
+                type: 'image_url',
+                image_url: { url: imageUrl },
+                role: 'first_frame'
+            }
+        ]
+    };
+
+    ['resolution', 'seconds', 'watermark', 'seed'].forEach(key => {
+        if (options[key] !== undefined) data[key] = options[key];
+    });
+
+    try {
+        const response = await axios.post(`${BASE_URL}/videos`, data, {
+            headers: { 'Authorization': `Bearer ${API_KEY}`, 'Content-Type': 'application/json' }
+        });
+        console.log(`任务ID: ${response.data.id}, 状态: ${response.data.status}`);
+        return response.data;
+    } catch (error) {
+        console.error('任务创建失败:', error.response?.data || error.message);
+        return null;
+    }
+}
+
+// 使用示例
+const result = await createHappyhorseI2V(
+    '一只猫在草地上奔跑',
+    'https://cdn.translate.alibaba.com/r/wanx-demo-1.png',
+    { resolution: '1080P', seconds: '5' }
+);
+```
+
+</CodeGroup>
+
+> **说明**: i2v 不支持 `ratio` 参数，输出视频宽高比自动跟随输入首帧图像。`role` 可省略，默认为 `"first_frame"`。
+
+---
+
+## HappyHorse 参考生视频 (r2v) 示例
+
+<CodeGroup>
+
+```bash cURL
+curl --request POST \
+  --url https://model-api.skyengine.com.cn/v1/videos \
+  --header 'Authorization: Bearer <API-KEY>' \
+  --header 'Content-Type: application/json' \
+  --data '{
+    "model": "happyhorse-1.0-r2v",
+    "content": [
+      {
+        "type": "text",
+        "text": "[Image 1]中身着红色旗袍的女性，镜头先以侧面中景勾勒旗袍修身剪裁，随即切换至低角度仰拍，捕捉她轻抬玉手展开[Image 2]中的折扇"
+      },
+      {
+        "type": "image_url",
+        "image_url": {
+          "url": "https://help-static-aliyun-doc.aliyuncs.com/file-manage-files/zh-CN/20260424/mvzfud/hh-v2v-girl.jpg"
+        },
+        "role": "reference_image"
+      },
+      {
+        "type": "image_url",
+        "image_url": {
+          "url": "https://help-static-aliyun-doc.aliyuncs.com/file-manage-files/zh-CN/20260424/fvuihk/hh-v2v2-folding-fan.jpg"
+        },
+        "role": "reference_image"
+      },
+      {
+        "type": "image_url",
+        "image_url": {
+          "url": "https://help-static-aliyun-doc.aliyuncs.com/file-manage-files/zh-CN/20260424/imerii/hh-v2v-earrings.jpg"
+        },
+        "role": "reference_image"
+      }
+    ],
+    "resolution": "720P",
+    "ratio": "16:9",
+    "seconds": "5",
+    "watermark": false
+  }'
+```
+
+```python Python
+def create_happyhorse_r2v(prompt, reference_images, **kwargs):
+    """HappyHorse 参考生视频（多图）"""
+    url = f"{BASE_URL}/videos"
+    headers = {
+        "Authorization": f"Bearer {API_KEY}",
+        "Content-Type": "application/json"
+    }
+
+    content = [{"type": "text", "text": prompt}]
+    for img_url in reference_images:
+        content.append({
+            "type": "image_url",
+            "image_url": {"url": img_url},
+            "role": "reference_image"
+        })
+
+    data = {
+        "model": "happyhorse-1.0-r2v",
+        "content": content
+    }
+
+    for key in ["resolution", "seconds", "ratio", "watermark", "seed"]:
+        if key in kwargs:
+            data[key] = kwargs[key]
+
+    response = requests.post(url, headers=headers, json=data)
+    if response.status_code == 200:
+        result = response.json()
+        print(f"任务ID: {result.get('id')}, 状态: {result.get('status')}")
+        return result
+    else:
+        print(f"错误: {response.status_code} - {response.text}")
+        return None
+
+# 使用示例
+reference_images = [
+    "https://help-static-aliyun-doc.aliyuncs.com/file-manage-files/zh-CN/20260424/mvzfud/hh-v2v-girl.jpg",
+    "https://help-static-aliyun-doc.aliyuncs.com/file-manage-files/zh-CN/20260424/fvuihk/hh-v2v2-folding-fan.jpg",
+    "https://help-static-aliyun-doc.aliyuncs.com/file-manage-files/zh-CN/20260424/imerii/hh-v2v-earrings.jpg"
+]
+result = create_happyhorse_r2v(
+    prompt="[Image 1]中身着红色旗袍的女性，镜头先以侧面中景勾勒旗袍修身剪裁，随即切换至低角度仰拍，捕捉她轻抬玉手展开[Image 2]中的折扇",
+    reference_images=reference_images,
+    resolution="720P",
+    ratio="16:9",
+    seconds="5"
+)
+```
+
+```javascript JavaScript/Node.js
+async function createHappyhorseR2V(prompt, referenceImages, options = {}) {
+    const content = [{ type: 'text', text: prompt }];
+    referenceImages.forEach(url => {
+        content.push({
+            type: 'image_url',
+            image_url: { url: url },
+            role: 'reference_image'
+        });
+    });
+
+    const data = { model: 'happyhorse-1.0-r2v', content: content };
+
+    ['resolution', 'seconds', 'ratio', 'watermark', 'seed'].forEach(key => {
+        if (options[key] !== undefined) data[key] = options[key];
+    });
+
+    try {
+        const response = await axios.post(`${BASE_URL}/videos`, data, {
+            headers: { 'Authorization': `Bearer ${API_KEY}`, 'Content-Type': 'application/json' }
+        });
+        console.log(`任务ID: ${response.data.id}, 状态: ${response.data.status}`);
+        return response.data;
+    } catch (error) {
+        console.error('任务创建失败:', error.response?.data || error.message);
+        return null;
+    }
+}
+
+// 使用示例
+const referenceImages = [
+    'https://help-static-aliyun-doc.aliyuncs.com/file-manage-files/zh-CN/20260424/mvzfud/hh-v2v-girl.jpg',
+    'https://help-static-aliyun-doc.aliyuncs.com/file-manage-files/zh-CN/20260424/fvuihk/hh-v2v2-folding-fan.jpg',
+    'https://help-static-aliyun-doc.aliyuncs.com/file-manage-files/zh-CN/20260424/imerii/hh-v2v-earrings.jpg'
+];
+const result = await createHappyhorseR2V(
+    '[Image 1]中身着红色旗袍的女性，镜头先以侧面中景勾勒旗袍修身剪裁，随即切换至低角度仰拍，捕捉她轻抬玉手展开[Image 2]中的折扇',
+    referenceImages,
+    { resolution: '720P', ratio: '16:9', seconds: '5' }
+);
+```
+
+</CodeGroup>
+
+> **说明**: 参考图像数量为 1~9 张。prompt 中通过 `[Image 1]`、`[Image 2]` 指代 media 数组中对应位置的参考图像。`[Image 1]` 对应第一个 `reference_image`，以此类推。
+
+---
+
+## HappyHorse 视频编辑 (video-edit) 示例
+
+<CodeGroup>
+
+```bash cURL
+curl --request POST \
+  --url https://model-api.skyengine.com.cn/v1/videos \
+  --header 'Authorization: Bearer <API-KEY>' \
+  --header 'Content-Type: application/json' \
+  --data '{
+    "model": "happyhorse-1.0-video-edit",
+    "content": [
+      {
+        "type": "text",
+        "text": "让视频中的马头人身角色穿上图片中的条纹毛衣"
+      },
+      {
+        "type": "video_url",
+        "video_url": {
+          "url": "https://help-static-aliyun-doc.aliyuncs.com/file-manage-files/zh-CN/20260409/dozxak/Wan_Video_Edit_33_1.mp4"
+        },
+        "role": "video"
+      },
+      {
+        "type": "image_url",
+        "image_url": {
+          "url": "https://help-static-aliyun-doc.aliyuncs.com/file-manage-files/zh-CN/20260415/hynnff/wan-video-edit-clothes.webp"
+        },
+        "role": "reference_image"
+      }
+    ],
+    "resolution": "720P",
+    "audio_setting": "origin",
+    "watermark": false
+  }'
+```
+
+```python Python
+def create_happyhorse_video_edit(prompt, video_url, reference_images=None, **kwargs):
+    """HappyHorse 视频编辑"""
+    url = f"{BASE_URL}/videos"
+    headers = {
+        "Authorization": f"Bearer {API_KEY}",
+        "Content-Type": "application/json"
+    }
+
+    content = [
+        {"type": "text", "text": prompt},
+        {
+            "type": "video_url",
+            "video_url": {"url": video_url},
+            "role": "video"
+        }
+    ]
+
+    # 可选参考图 0~5张
+    if reference_images:
+        for img_url in reference_images:
+            content.append({
+                "type": "image_url",
+                "image_url": {"url": img_url},
+                "role": "reference_image"
+            })
+
+    data = {
+        "model": "happyhorse-1.0-video-edit",
+        "content": content
+    }
+
+    for key in ["resolution", "audio_setting", "watermark", "seed"]:
+        if key in kwargs:
+            data[key] = kwargs[key]
+
+    response = requests.post(url, headers=headers, json=data)
+    if response.status_code == 200:
+        result = response.json()
+        print(f"任务ID: {result.get('id')}, 状态: {result.get('status')}")
+        return result
+    else:
+        print(f"错误: {response.status_code} - {response.text}")
+        return None
+
+# 使用示例
+result = create_happyhorse_video_edit(
+    prompt="让视频中的马头人身角色穿上图片中的条纹毛衣",
+    video_url="https://help-static-aliyun-doc.aliyuncs.com/file-manage-files/zh-CN/20260409/dozxak/Wan_Video_Edit_33_1.mp4",
+    reference_images=[
+        "https://help-static-aliyun-doc.aliyuncs.com/file-manage-files/zh-CN/20260415/hynnff/wan-video-edit-clothes.webp"
+    ],
+    resolution="720P",
+    audio_setting="origin"
+)
+```
+
+```javascript JavaScript/Node.js
+async function createHappyhorseVideoEdit(prompt, videoUrl, referenceImages = [], options = {}) {
+    const content = [
+        { type: 'text', text: prompt },
+        { type: 'video_url', video_url: { url: videoUrl }, role: 'video' }
+    ];
+
+    referenceImages.forEach(url => {
+        content.push({
+            type: 'image_url',
+            image_url: { url: url },
+            role: 'reference_image'
+        });
+    });
+
+    const data = { model: 'happyhorse-1.0-video-edit', content: content };
+
+    ['resolution', 'audio_setting', 'watermark', 'seed'].forEach(key => {
+        if (options[key] !== undefined) data[key] = options[key];
+    });
+
+    try {
+        const response = await axios.post(`${BASE_URL}/videos`, data, {
+            headers: { 'Authorization': `Bearer ${API_KEY}`, 'Content-Type': 'application/json' }
+        });
+        console.log(`任务ID: ${response.data.id}, 状态: ${response.data.status}`);
+        return response.data;
+    } catch (error) {
+        console.error('任务创建失败:', error.response?.data || error.message);
+        return null;
+    }
+}
+
+// 使用示例
+const result = await createHappyhorseVideoEdit(
+    '让视频中的马头人身角色穿上图片中的条纹毛衣',
+    'https://help-static-aliyun-doc.aliyuncs.com/file-manage-files/zh-CN/20260409/dozxak/Wan_Video_Edit_33_1.mp4',
+    ['https://help-static-aliyun-doc.aliyuncs.com/file-manage-files/zh-CN/20260415/hynnff/wan-video-edit-clothes.webp'],
+    { resolution: '720P', audio_setting: 'origin' }
+);
+```
+
+</CodeGroup>
+
+> **说明**: video-edit 不支持 `seconds`（输出时长由输入视频决定）和 `ratio`（宽高比由输入视频决定）。`audio_setting` 可选 `"auto"`（默认，模型自行控制）或 `"origin"`（保留原始声音）。参考图像 0~5 张可选。
+
 ## 文生视频模型介绍
 
 以下是通义万象文生视频支持的各个模型及其规格说明：
@@ -2783,798 +3578,3 @@ const result = await createReferenceVideo(
 2. **参考视频**: 1-3个参考视频，通过 `role: "reference_video"` 标识
 
 模型将根据参考视频的内容特征和文本描述，生成融合了参考视频风格的新视频。
-
-## HappyWan 视频生成示例
-
-使用 `model: "happywan"` 通过 `POST /v1/videos` 创建异步任务。支持文生视频、首帧或尾帧生视频、首尾帧生视频、图像／视频／音频参考、视频编辑和延长。
-
-### HappyWan 参数
-
-| 参数 | 类型 | 说明 |
-| --- | --- | --- |
-| `model` | string | 必填，固定为 `happywan`。 |
-| `prompt` | string | 文生视频必填。也可以在 `content` 中使用 `{"type":"text","text":"视频描述"}`。建议只选一种写法。 |
-| `resolution` | string | 输出清晰度档位，可用 `480p`、`720p`、`1080p`。指定档位后，实际宽高像素还取决于画面比例。 |
-| `ratio` | string | 输出宽高比，例如 `16:9`、`9:16`、`1:1`。编辑和延长使用 `adaptive`，省略时平台会自动设置。 |
-| `duration` | integer | 期望输出时长，单位为秒，可填 `2`～`45` 或 `-1`（自动）。编辑仅可省略或填 `-1`。也可使用字符串 `seconds`，建议只传其中一项。 |
-| `omni_reference_task_type` | string | `auto` 由模型根据素材选择任务，文生及首尾帧可省略此项。主动指定参考、编辑和延长时分别使用 `reference`、`edit`、`extend`。 |
-| `content` | array | 输入素材或提示词。素材的类型和角色见下表。 |
-| `generate_audio` | boolean | `true` 生成有声视频，`false` 生成无声视频。参考音频通过 `content` 单独传入。 |
-| `return_last_frame` | boolean | `true` 时请求返回尾帧图像，从完成响应的 `content.last_frame_url` 读取。 |
-| `output_format` | string | 输出容器格式，支持 `mp4`、`mov`。 |
-| `watermark` | boolean | 控制输出视频是否添加水印。 |
-
-HappyWan 不支持 `prompt_extend`。
-
-| 素材 | `content[].type` | `content[].role` | 素材地址字段 |
-| --- | --- | --- | --- |
-| 首帧、尾帧、参考图 | `image_url` 或 `image_base64` | `first_frame`、`last_frame` 或 `reference_image` | `image_url.url` |
-| 参考视频、待编辑或延长的视频 | `video_url` | `reference_video` | `video_url.url` |
-| 参考音频 | `audio_url` 或 `audio_base64` | `reference_audio` | `audio_url.url` |
-
-URL 使用平台可访问的 HTTPS 地址。图片及音频的 Base64 值放在相应的 `*.url` 字段，格式例如 `data:image/png;base64,...` 或 `data:audio/mpeg;base64,...`。视频输入使用 URL。
-
-首帧和尾帧各最多一张，可单独传入或同时传入。首尾帧不能和参考素材混用。平台对参考素材分别校验最多 50 张图片、10 个视频和 10 个音频。编辑至少需要一个视频，延长仅接受参考视频。
-
-### 创建任务
-
-示例素材地址请替换为自己的可访问地址。接口返回任务 `id`，用它查询状态。
-
-#### 文生视频
-
-```bash
-curl -sS https://model-api.skyengine.com.cn/v1/videos \
-  -H "Authorization: Bearer $API_KEY" \
-  -H 'Content-Type: application/json' \
-  -d '{
-    "model": "happywan",
-    "prompt": "固定机位拍摄一朵白云从晴朗的蓝天缓缓飘过",
-    "resolution": "1080p",
-    "ratio": "16:9",
-    "duration": 2,
-    "generate_audio": false
-  }'
-```
-
-#### 首尾帧
-
-```bash
-curl -sS https://model-api.skyengine.com.cn/v1/videos \
-  -H "Authorization: Bearer $API_KEY" \
-  -H 'Content-Type: application/json' \
-  -d '{
-    "model": "happywan",
-    "prompt": "从首帧平滑过渡到尾帧",
-    "resolution": "720p",
-    "duration": 2,
-    "return_last_frame": true,
-    "content": [
-      {"type":"image_url","role":"first_frame","image_url":{"url":"https://example.com/start.png"}},
-      {"type":"image_url","role":"last_frame","image_url":{"url":"https://example.com/end.png"}}
-    ]
-  }'
-```
-
-#### 视频和音频参考
-
-```bash
-curl -sS https://model-api.skyengine.com.cn/v1/videos \
-  -H "Authorization: Bearer $API_KEY" \
-  -H 'Content-Type: application/json' \
-  -d '{
-    "model": "happywan",
-    "prompt": "参考视频中的天空和云朵，结合参考音频生成有声视频",
-    "omni_reference_task_type": "reference",
-    "resolution": "480p",
-    "duration": 2,
-    "generate_audio": true,
-    "content": [
-      {"type":"video_url","role":"reference_video","video_url":{"url":"https://example.com/cloud.mp4"}},
-      {"type":"audio_url","role":"reference_audio","audio_url":{"url":"https://example.com/ambience.mp3"}}
-    ]
-  }'
-```
-
-#### 视频编辑
-
-```bash
-curl -sS https://model-api.skyengine.com.cn/v1/videos \
-  -H "Authorization: Bearer $API_KEY" \
-  -H 'Content-Type: application/json' \
-  -d '{
-    "model": "happywan",
-    "prompt": "把天空改成暖橙色，保留云朵和机位",
-    "omni_reference_task_type": "edit",
-    "resolution": "480p",
-    "duration": -1,
-    "output_format": "mov",
-    "content": [
-      {"type":"video_url","role":"reference_video","video_url":{"url":"https://example.com/cloud.mp4"}}
-    ]
-  }'
-```
-
-#### 视频延长
-
-```bash
-curl -sS https://model-api.skyengine.com.cn/v1/videos \
-  -H "Authorization: Bearer $API_KEY" \
-  -H 'Content-Type: application/json' \
-  -d '{
-    "model": "happywan",
-    "prompt": "从视频尾部续写，保持云朵向右移动",
-    "omni_reference_task_type": "extend",
-    "resolution": "480p",
-    "duration": 2,
-    "content": [
-      {"type":"video_url","role":"reference_video","video_url":{"url":"https://example.com/cloud.mp4"}}
-    ]
-  }'
-```
-
-### 查询结果与费用
-
-```bash
-curl -sS "https://model-api.skyengine.com.cn/v1/videos/$VIDEO_ID" \
-  -H "Authorization: Bearer $API_KEY"
-```
-
-任务为 `completed` 时，从 `url` 下载视频。以下是 480p 编辑请求完成后的字段示例。
-
-```json
-{
-  "id": "<VIDEO_ID>",
-  "status": "completed",
-  "url": "https://example.com/output.mov",
-  "resolution": "480p",
-  "output_format": "mov",
-  "usage": {
-    "input_video_milliseconds": 2000,
-    "output_video_milliseconds": 2000
-  }
-}
-```
-
-输入视频和输出视频分别按实际用量结算，两项单价都由输出清晰度档位决定。费用按毫秒换算为秒，直接使用 `usage` 返回的用量。
-
-| 输出档位 | 输入视频（元／秒） | 输出视频（元／秒） |
-| --- | ---: | ---: |
-| 480p | 0.30 | 0.30 |
-| 720p | 0.60 | 0.60 |
-| 1080p | 1.20 | 1.20 |
-
-上例使用 2 秒输入视频并生成 2 秒 480p 视频，合计 ¥1.20。没有视频输入的请求只按输出视频时长计费。
-
-参考资料：[HappyWan 模型与定价](https://help.aliyun.com/zh/model-studio/happywan)。
-
-## HappyWan Prime 视频生成示例
-
-使用 `model: "happywan-prime"` 向 `POST /v1/videos` 提交异步任务。Prime 沿用上文的素材格式和任务类型，支持文生视频、首尾帧、图片／视频／音频参考、编辑和延长，并增加 4K SDR 和 4K HDR 输出。
-
-### HappyWan Prime 参数
-
-| 参数 | 可选值 | 说明 |
-| --- | --- | --- |
-| `resolution` | `480p`、`720p`、`1080p`、`4k` | 默认 `1080p`。4K 仅在 Prime 上可用。 |
-| `dynamic_range` | `sdr`、`hdr` | 顶层字段，省略时为 `sdr`。使用 `hdr` 时必须选 `4k`。 |
-| `ratio` | 常规宽高比、`adaptive`、`UHD`、`DCI` | `UHD` 和 `DCI` 仅用于 4K。在文生示例中分别输出 3840 × 2160 和 4096 × 2160。传入首帧或尾帧时，4K 请求不可指定 `UHD`、`DCI` 或 `16:9`。编辑和延长使用 `adaptive`。 |
-| `output_format` | `mp4`、`mov` | 4K 只支持 `mp4`，可省略此字段。 |
-| `duration` | `2`～`45` 的整数或 `-1` | 单位为秒，`-1` 为自动时长。编辑时省略或填 `-1`。 |
-| `omni_reference_task_type` | `auto`、`reference`、`edit`、`extend` | 文生和首尾帧可省略。参考视频放在 `content` 中，使用 `type: "video_url"` 和 `role: "reference_video"`。 |
-
-### 4K SDR 文生视频
-
-省略 `dynamic_range` 即生成 SDR 视频。
-
-```bash
-curl -sS https://model-api.skyengine.com.cn/v1/videos \
-  -H "Authorization: Bearer $API_KEY" \
-  -H 'Content-Type: application/json' \
-  -d '{
-    "model": "happywan-prime",
-    "prompt": "固定机位拍摄清晨湖面，薄雾缓慢向远处移动",
-    "resolution": "4k",
-    "ratio": "DCI",
-    "duration": 3
-  }'
-```
-
-### 4K HDR 文生视频
-
-```bash
-curl -sS https://model-api.skyengine.com.cn/v1/videos \
-  -H "Authorization: Bearer $API_KEY" \
-  -H 'Content-Type: application/json' \
-  -d '{
-    "model": "happywan-prime",
-    "prompt": "镜头缓慢推向日出时的海岸，保留天空亮部和岩石阴影的细节",
-    "resolution": "4k",
-    "dynamic_range": "hdr",
-    "ratio": "UHD",
-    "duration": 3
-  }'
-```
-
-### 参考视频生成 4K HDR 视频
-
-将示例地址替换成平台可访问的 HTTPS 视频地址。
-
-```bash
-curl -sS https://model-api.skyengine.com.cn/v1/videos \
-  -H "Authorization: Bearer $API_KEY" \
-  -H 'Content-Type: application/json' \
-  -d '{
-    "model": "happywan-prime",
-    "prompt": "参考视频1的运镜和海浪节奏，生成一段日落时的海岸镜头",
-    "resolution": "4k",
-    "dynamic_range": "hdr",
-    "ratio": "UHD",
-    "duration": 3,
-    "omni_reference_task_type": "reference",
-    "content": [
-      {
-        "type": "video_url",
-        "role": "reference_video",
-        "video_url": {"url": "https://example.com/coast.mp4"}
-      }
-    ]
-  }'
-```
-
-### HappyWan Prime 查询结果与计费
-
-提交成功后，用返回的任务 `id` 请求 `GET /v1/videos/{id}`。任务状态为 `completed` 时，从 `url` 下载视频，并查看 `resolution`、`dynamic_range` 及 `usage`。
-
-平台采用北京百炼人民币单价。输入视频和输出视频的单价都由**输出分辨率和动态范围**决定。按 `usage.input_video_milliseconds` 和 `usage.output_video_milliseconds` 的实际毫秒数折算为秒，分别计费并相加。无输入视频时只计输出。
-
-| 输出规格 | 输入视频（元／秒） | 输出视频（元／秒） |
-| --- | ---: | ---: |
-| 480p SDR | 0.27 | 0.45 |
-| 720p SDR | 0.54 | 0.90 |
-| 1080p SDR | 1.08 | 1.80 |
-| 4K SDR | 1.98 | 3.30 |
-| 4K HDR | 1.98 | 3.80 |
-
-例如，使用 2 秒参考视频生成 3 秒 4K HDR 视频，最终费用为 `2 × ¥1.98 + 3 × ¥3.80 = ¥15.36`。提交时的预扣金额可能高于实际费用，任务完成后按用量结算并退回差额。
-
-参考资料：[HappyWan Prime 模型与定价](https://help.aliyun.com/zh/model-studio/happywan-prime) · [HappyWan API 参考](https://help.aliyun.com/zh/model-studio/happywan-video-generation-api-reference)
-
-## HappyHorse 视频生成模型
-
-HappyHorse 是阿里云百炼的轻量级视频生成模型，提供文生视频、图生视频、参考生视频、视频编辑四种能力。
-
-### HappyHorse 模型列表
-
-| 模型名称 | 场景 | 功能简介 |
-|---------|------|----------|
-| **happyhorse-1.0-t2v** | 文生视频 | 输入文本提示词，生成物理真实、运动流畅的视频 |
-| **happyhorse-1.0-i2v** | 图生视频（首帧） | 以首帧图片为基础，通过文本描述引导，生成视频 |
-| **happyhorse-1.0-r2v** | 参考生视频 | 传入多张参考图像，将图像中的主体角色融合生成视频 |
-| **happyhorse-1.0-video-edit** | 视频编辑 | 输入视频与参考图，结合文本指令完成风格变换、局部替换等编辑任务 |
-
-### HappyHorse 通用说明
-
-- **输出分辨率**: 720P、1080P（默认1080P）
-- **输出时长**: 3~15秒（t2v/i2v/r2v），video-edit 由输入视频决定
-- **输出格式**: MP4 (H.264 编码)
-- **水印**: 默认添加 "Happy Horse" 水印
-- **调用方式**: 异步
-
-### 参数场景对照表
-
-| 参数 | t2v | i2v | r2v | video-edit |
-|------|:---:|:---:|:---:|:---:|
-| prompt | 必选 | 可选 | 必选 | 必选 |
-| content.image_url (first_frame) | - | 必选 | - | - |
-| content.image_url (reference_image) | - | - | 1~9张 | 0~5张 |
-| content.video_url (video) | - | - | - | 必选1个 |
-| resolution | 支持 | 支持 | 支持 | 支持 |
-| duration (seconds) | 3~15s | 3~15s | 3~15s | - |
-| ratio | 支持 | - | 支持 | - |
-| audio_setting | - | - | - | auto/origin |
-| watermark | 支持 | 支持 | 支持 | 支持 |
-| seed | 支持 | 支持 | 支持 | 支持 |
-
----
-
-## HappyHorse 文生视频 (t2v) 示例
-
-<CodeGroup>
-
-```bash cURL
-curl --request POST \
-  --url https://model-api.skyengine.com.cn/v1/videos \
-  --header 'Authorization: Bearer <API-KEY>' \
-  --header 'Content-Type: application/json' \
-  --data '{
-    "model": "happyhorse-1.0-t2v",
-    "prompt": "一座由硬纸板和瓶盖搭建的微型城市，在夜晚焕发出生机。一列硬纸板火车缓缓驶过，小灯点缀其间，照亮前路。",
-    "resolution": "720P",
-    "ratio": "16:9",
-    "seconds": "5",
-    "watermark": false,
-    "seed": 42
-  }'
-```
-
-```python Python
-import requests
-
-API_KEY = "<API-KEY>"
-BASE_URL = "https://model-api.skyengine.com.cn/v1"
-
-def create_happyhorse_t2v(prompt, **kwargs):
-    """HappyHorse 文生视频"""
-    url = f"{BASE_URL}/videos"
-    headers = {
-        "Authorization": f"Bearer {API_KEY}",
-        "Content-Type": "application/json"
-    }
-
-    data = {
-        "model": "happyhorse-1.0-t2v",
-        "prompt": prompt
-    }
-
-    for key in ["resolution", "seconds", "ratio", "watermark", "seed"]:
-        if key in kwargs:
-            data[key] = kwargs[key]
-
-    response = requests.post(url, headers=headers, json=data)
-    if response.status_code == 200:
-        result = response.json()
-        print(f"任务ID: {result.get('id')}, 状态: {result.get('status')}")
-        return result
-    else:
-        print(f"错误: {response.status_code} - {response.text}")
-        return None
-
-# 使用示例
-result = create_happyhorse_t2v(
-    prompt="一座由硬纸板和瓶盖搭建的微型城市，在夜晚焕发出生机",
-    resolution="720P",
-    ratio="16:9",
-    seconds="5",
-    watermark=False,
-    seed=42
-)
-```
-
-```javascript JavaScript/Node.js
-const axios = require('axios');
-
-const API_KEY = '<API-KEY>';
-const BASE_URL = 'https://model-api.skyengine.com.cn/v1';
-
-async function createHappyhorseT2V(prompt, options = {}) {
-    const data = {
-        model: 'happyhorse-1.0-t2v',
-        prompt: prompt
-    };
-
-    ['resolution', 'seconds', 'ratio', 'watermark', 'seed'].forEach(key => {
-        if (options[key] !== undefined) data[key] = options[key];
-    });
-
-    try {
-        const response = await axios.post(`${BASE_URL}/videos`, data, {
-            headers: { 'Authorization': `Bearer ${API_KEY}`, 'Content-Type': 'application/json' }
-        });
-        console.log(`任务ID: ${response.data.id}, 状态: ${response.data.status}`);
-        return response.data;
-    } catch (error) {
-        console.error('任务创建失败:', error.response?.data || error.message);
-        return null;
-    }
-}
-
-// 使用示例
-const result = await createHappyhorseT2V(
-    '一座由硬纸板和瓶盖搭建的微型城市，在夜晚焕发出生机',
-    { resolution: '720P', ratio: '16:9', seconds: '5', watermark: false, seed: 42 }
-);
-```
-
-</CodeGroup>
-
----
-
-## HappyHorse 图生视频-首帧 (i2v) 示例
-
-<CodeGroup>
-
-```bash cURL
-curl --request POST \
-  --url https://model-api.skyengine.com.cn/v1/videos \
-  --header 'Authorization: Bearer <API-KEY>' \
-  --header 'Content-Type: application/json' \
-  --data '{
-    "model": "happyhorse-1.0-i2v",
-    "content": [
-      {
-        "type": "text",
-        "text": "一只猫在草地上奔跑"
-      },
-      {
-        "type": "image_url",
-        "image_url": {
-          "url": "https://cdn.translate.alibaba.com/r/wanx-demo-1.png"
-        },
-        "role": "first_frame"
-      }
-    ],
-    "resolution": "1080P",
-    "seconds": "5",
-    "watermark": false
-  }'
-```
-
-```python Python
-def create_happyhorse_i2v(prompt, image_url, **kwargs):
-    """HappyHorse 图生视频（首帧）"""
-    url = f"{BASE_URL}/videos"
-    headers = {
-        "Authorization": f"Bearer {API_KEY}",
-        "Content-Type": "application/json"
-    }
-
-    data = {
-        "model": "happyhorse-1.0-i2v",
-        "content": [
-            {"type": "text", "text": prompt},
-            {
-                "type": "image_url",
-                "image_url": {"url": image_url},
-                "role": "first_frame"
-            }
-        ]
-    }
-
-    for key in ["resolution", "seconds", "watermark", "seed"]:
-        if key in kwargs:
-            data[key] = kwargs[key]
-
-    response = requests.post(url, headers=headers, json=data)
-    if response.status_code == 200:
-        result = response.json()
-        print(f"任务ID: {result.get('id')}, 状态: {result.get('status')}")
-        return result
-    else:
-        print(f"错误: {response.status_code} - {response.text}")
-        return None
-
-# 使用示例
-result = create_happyhorse_i2v(
-    prompt="一只猫在草地上奔跑",
-    image_url="https://cdn.translate.alibaba.com/r/wanx-demo-1.png",
-    resolution="1080P",
-    seconds="5"
-)
-```
-
-```javascript JavaScript/Node.js
-async function createHappyhorseI2V(prompt, imageUrl, options = {}) {
-    const data = {
-        model: 'happyhorse-1.0-i2v',
-        content: [
-            { type: 'text', text: prompt },
-            {
-                type: 'image_url',
-                image_url: { url: imageUrl },
-                role: 'first_frame'
-            }
-        ]
-    };
-
-    ['resolution', 'seconds', 'watermark', 'seed'].forEach(key => {
-        if (options[key] !== undefined) data[key] = options[key];
-    });
-
-    try {
-        const response = await axios.post(`${BASE_URL}/videos`, data, {
-            headers: { 'Authorization': `Bearer ${API_KEY}`, 'Content-Type': 'application/json' }
-        });
-        console.log(`任务ID: ${response.data.id}, 状态: ${response.data.status}`);
-        return response.data;
-    } catch (error) {
-        console.error('任务创建失败:', error.response?.data || error.message);
-        return null;
-    }
-}
-
-// 使用示例
-const result = await createHappyhorseI2V(
-    '一只猫在草地上奔跑',
-    'https://cdn.translate.alibaba.com/r/wanx-demo-1.png',
-    { resolution: '1080P', seconds: '5' }
-);
-```
-
-</CodeGroup>
-
-> **说明**: i2v 不支持 `ratio` 参数，输出视频宽高比自动跟随输入首帧图像。`role` 可省略，默认为 `"first_frame"`。
-
----
-
-## HappyHorse 参考生视频 (r2v) 示例
-
-<CodeGroup>
-
-```bash cURL
-curl --request POST \
-  --url https://model-api.skyengine.com.cn/v1/videos \
-  --header 'Authorization: Bearer <API-KEY>' \
-  --header 'Content-Type: application/json' \
-  --data '{
-    "model": "happyhorse-1.0-r2v",
-    "content": [
-      {
-        "type": "text",
-        "text": "[Image 1]中身着红色旗袍的女性，镜头先以侧面中景勾勒旗袍修身剪裁，随即切换至低角度仰拍，捕捉她轻抬玉手展开[Image 2]中的折扇"
-      },
-      {
-        "type": "image_url",
-        "image_url": {
-          "url": "https://help-static-aliyun-doc.aliyuncs.com/file-manage-files/zh-CN/20260424/mvzfud/hh-v2v-girl.jpg"
-        },
-        "role": "reference_image"
-      },
-      {
-        "type": "image_url",
-        "image_url": {
-          "url": "https://help-static-aliyun-doc.aliyuncs.com/file-manage-files/zh-CN/20260424/fvuihk/hh-v2v2-folding-fan.jpg"
-        },
-        "role": "reference_image"
-      },
-      {
-        "type": "image_url",
-        "image_url": {
-          "url": "https://help-static-aliyun-doc.aliyuncs.com/file-manage-files/zh-CN/20260424/imerii/hh-v2v-earrings.jpg"
-        },
-        "role": "reference_image"
-      }
-    ],
-    "resolution": "720P",
-    "ratio": "16:9",
-    "seconds": "5",
-    "watermark": false
-  }'
-```
-
-```python Python
-def create_happyhorse_r2v(prompt, reference_images, **kwargs):
-    """HappyHorse 参考生视频（多图）"""
-    url = f"{BASE_URL}/videos"
-    headers = {
-        "Authorization": f"Bearer {API_KEY}",
-        "Content-Type": "application/json"
-    }
-
-    content = [{"type": "text", "text": prompt}]
-    for img_url in reference_images:
-        content.append({
-            "type": "image_url",
-            "image_url": {"url": img_url},
-            "role": "reference_image"
-        })
-
-    data = {
-        "model": "happyhorse-1.0-r2v",
-        "content": content
-    }
-
-    for key in ["resolution", "seconds", "ratio", "watermark", "seed"]:
-        if key in kwargs:
-            data[key] = kwargs[key]
-
-    response = requests.post(url, headers=headers, json=data)
-    if response.status_code == 200:
-        result = response.json()
-        print(f"任务ID: {result.get('id')}, 状态: {result.get('status')}")
-        return result
-    else:
-        print(f"错误: {response.status_code} - {response.text}")
-        return None
-
-# 使用示例
-reference_images = [
-    "https://help-static-aliyun-doc.aliyuncs.com/file-manage-files/zh-CN/20260424/mvzfud/hh-v2v-girl.jpg",
-    "https://help-static-aliyun-doc.aliyuncs.com/file-manage-files/zh-CN/20260424/fvuihk/hh-v2v2-folding-fan.jpg",
-    "https://help-static-aliyun-doc.aliyuncs.com/file-manage-files/zh-CN/20260424/imerii/hh-v2v-earrings.jpg"
-]
-result = create_happyhorse_r2v(
-    prompt="[Image 1]中身着红色旗袍的女性，镜头先以侧面中景勾勒旗袍修身剪裁，随即切换至低角度仰拍，捕捉她轻抬玉手展开[Image 2]中的折扇",
-    reference_images=reference_images,
-    resolution="720P",
-    ratio="16:9",
-    seconds="5"
-)
-```
-
-```javascript JavaScript/Node.js
-async function createHappyhorseR2V(prompt, referenceImages, options = {}) {
-    const content = [{ type: 'text', text: prompt }];
-    referenceImages.forEach(url => {
-        content.push({
-            type: 'image_url',
-            image_url: { url: url },
-            role: 'reference_image'
-        });
-    });
-
-    const data = { model: 'happyhorse-1.0-r2v', content: content };
-
-    ['resolution', 'seconds', 'ratio', 'watermark', 'seed'].forEach(key => {
-        if (options[key] !== undefined) data[key] = options[key];
-    });
-
-    try {
-        const response = await axios.post(`${BASE_URL}/videos`, data, {
-            headers: { 'Authorization': `Bearer ${API_KEY}`, 'Content-Type': 'application/json' }
-        });
-        console.log(`任务ID: ${response.data.id}, 状态: ${response.data.status}`);
-        return response.data;
-    } catch (error) {
-        console.error('任务创建失败:', error.response?.data || error.message);
-        return null;
-    }
-}
-
-// 使用示例
-const referenceImages = [
-    'https://help-static-aliyun-doc.aliyuncs.com/file-manage-files/zh-CN/20260424/mvzfud/hh-v2v-girl.jpg',
-    'https://help-static-aliyun-doc.aliyuncs.com/file-manage-files/zh-CN/20260424/fvuihk/hh-v2v2-folding-fan.jpg',
-    'https://help-static-aliyun-doc.aliyuncs.com/file-manage-files/zh-CN/20260424/imerii/hh-v2v-earrings.jpg'
-];
-const result = await createHappyhorseR2V(
-    '[Image 1]中身着红色旗袍的女性，镜头先以侧面中景勾勒旗袍修身剪裁，随即切换至低角度仰拍，捕捉她轻抬玉手展开[Image 2]中的折扇',
-    referenceImages,
-    { resolution: '720P', ratio: '16:9', seconds: '5' }
-);
-```
-
-</CodeGroup>
-
-> **说明**: 参考图像数量为 1~9 张。prompt 中通过 `[Image 1]`、`[Image 2]` 指代 media 数组中对应位置的参考图像。`[Image 1]` 对应第一个 `reference_image`，以此类推。
-
----
-
-## HappyHorse 视频编辑 (video-edit) 示例
-
-<CodeGroup>
-
-```bash cURL
-curl --request POST \
-  --url https://model-api.skyengine.com.cn/v1/videos \
-  --header 'Authorization: Bearer <API-KEY>' \
-  --header 'Content-Type: application/json' \
-  --data '{
-    "model": "happyhorse-1.0-video-edit",
-    "content": [
-      {
-        "type": "text",
-        "text": "让视频中的马头人身角色穿上图片中的条纹毛衣"
-      },
-      {
-        "type": "video_url",
-        "video_url": {
-          "url": "https://help-static-aliyun-doc.aliyuncs.com/file-manage-files/zh-CN/20260409/dozxak/Wan_Video_Edit_33_1.mp4"
-        },
-        "role": "video"
-      },
-      {
-        "type": "image_url",
-        "image_url": {
-          "url": "https://help-static-aliyun-doc.aliyuncs.com/file-manage-files/zh-CN/20260415/hynnff/wan-video-edit-clothes.webp"
-        },
-        "role": "reference_image"
-      }
-    ],
-    "resolution": "720P",
-    "audio_setting": "origin",
-    "watermark": false
-  }'
-```
-
-```python Python
-def create_happyhorse_video_edit(prompt, video_url, reference_images=None, **kwargs):
-    """HappyHorse 视频编辑"""
-    url = f"{BASE_URL}/videos"
-    headers = {
-        "Authorization": f"Bearer {API_KEY}",
-        "Content-Type": "application/json"
-    }
-
-    content = [
-        {"type": "text", "text": prompt},
-        {
-            "type": "video_url",
-            "video_url": {"url": video_url},
-            "role": "video"
-        }
-    ]
-
-    # 可选参考图 0~5张
-    if reference_images:
-        for img_url in reference_images:
-            content.append({
-                "type": "image_url",
-                "image_url": {"url": img_url},
-                "role": "reference_image"
-            })
-
-    data = {
-        "model": "happyhorse-1.0-video-edit",
-        "content": content
-    }
-
-    for key in ["resolution", "audio_setting", "watermark", "seed"]:
-        if key in kwargs:
-            data[key] = kwargs[key]
-
-    response = requests.post(url, headers=headers, json=data)
-    if response.status_code == 200:
-        result = response.json()
-        print(f"任务ID: {result.get('id')}, 状态: {result.get('status')}")
-        return result
-    else:
-        print(f"错误: {response.status_code} - {response.text}")
-        return None
-
-# 使用示例
-result = create_happyhorse_video_edit(
-    prompt="让视频中的马头人身角色穿上图片中的条纹毛衣",
-    video_url="https://help-static-aliyun-doc.aliyuncs.com/file-manage-files/zh-CN/20260409/dozxak/Wan_Video_Edit_33_1.mp4",
-    reference_images=[
-        "https://help-static-aliyun-doc.aliyuncs.com/file-manage-files/zh-CN/20260415/hynnff/wan-video-edit-clothes.webp"
-    ],
-    resolution="720P",
-    audio_setting="origin"
-)
-```
-
-```javascript JavaScript/Node.js
-async function createHappyhorseVideoEdit(prompt, videoUrl, referenceImages = [], options = {}) {
-    const content = [
-        { type: 'text', text: prompt },
-        { type: 'video_url', video_url: { url: videoUrl }, role: 'video' }
-    ];
-
-    referenceImages.forEach(url => {
-        content.push({
-            type: 'image_url',
-            image_url: { url: url },
-            role: 'reference_image'
-        });
-    });
-
-    const data = { model: 'happyhorse-1.0-video-edit', content: content };
-
-    ['resolution', 'audio_setting', 'watermark', 'seed'].forEach(key => {
-        if (options[key] !== undefined) data[key] = options[key];
-    });
-
-    try {
-        const response = await axios.post(`${BASE_URL}/videos`, data, {
-            headers: { 'Authorization': `Bearer ${API_KEY}`, 'Content-Type': 'application/json' }
-        });
-        console.log(`任务ID: ${response.data.id}, 状态: ${response.data.status}`);
-        return response.data;
-    } catch (error) {
-        console.error('任务创建失败:', error.response?.data || error.message);
-        return null;
-    }
-}
-
-// 使用示例
-const result = await createHappyhorseVideoEdit(
-    '让视频中的马头人身角色穿上图片中的条纹毛衣',
-    'https://help-static-aliyun-doc.aliyuncs.com/file-manage-files/zh-CN/20260409/dozxak/Wan_Video_Edit_33_1.mp4',
-    ['https://help-static-aliyun-doc.aliyuncs.com/file-manage-files/zh-CN/20260415/hynnff/wan-video-edit-clothes.webp'],
-    { resolution: '720P', audio_setting: 'origin' }
-);
-```
-
-</CodeGroup>
-
-> **说明**: video-edit 不支持 `seconds`（输出时长由输入视频决定）和 `ratio`（宽高比由输入视频决定）。`audio_setting` 可选 `"auto"`（默认，模型自行控制）或 `"origin"`（保留原始声音）。参考图像 0~5 张可选。
