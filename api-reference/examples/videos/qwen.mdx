@@ -2947,6 +2947,98 @@ curl -sS "https://model-api.skyengine.com.cn/v1/videos/$VIDEO_ID" \
 
 参考资料：[HappyWan 模型与定价](https://help.aliyun.com/zh/model-studio/happywan)。
 
+## HappyWan Prime 视频生成示例
+
+使用 `model: "happywan-prime"` 向 `POST /v1/videos` 提交异步任务。Prime 沿用上文的素材格式和任务类型，支持文生视频、首尾帧、图片／视频／音频参考、编辑和延长，并增加 4K SDR 和 4K HDR 输出。
+
+### HappyWan Prime 参数
+
+| 参数 | 可选值 | 说明 |
+| --- | --- | --- |
+| `resolution` | `480p`、`720p`、`1080p`、`4k` | 默认 `1080p`。4K 仅在 Prime 上可用。 |
+| `dynamic_range` | `sdr`、`hdr` | 顶层字段，省略时为 `sdr`。使用 `hdr` 时必须选 `4k`。 |
+| `ratio` | 常规宽高比、`adaptive`、`UHD`、`DCI` | `UHD` 和 `DCI` 仅用于 4K。在文生示例中分别输出 3840 × 2160 和 4096 × 2160。传入首帧或尾帧时，4K 请求不可指定 `UHD`、`DCI` 或 `16:9`。编辑和延长使用 `adaptive`。 |
+| `output_format` | `mp4`、`mov` | 4K 只支持 `mp4`，可省略此字段。 |
+| `duration` | `2`～`45` 的整数或 `-1` | 单位为秒，`-1` 为自动时长。编辑时省略或填 `-1`。 |
+| `omni_reference_task_type` | `auto`、`reference`、`edit`、`extend` | 文生和首尾帧可省略。参考视频放在 `content` 中，使用 `type: "video_url"` 和 `role: "reference_video"`。 |
+
+### 4K SDR 文生视频
+
+省略 `dynamic_range` 即生成 SDR 视频。
+
+```bash
+curl -sS https://model-api.skyengine.com.cn/v1/videos \
+  -H "Authorization: Bearer $API_KEY" \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "model": "happywan-prime",
+    "prompt": "固定机位拍摄清晨湖面，薄雾缓慢向远处移动",
+    "resolution": "4k",
+    "ratio": "DCI",
+    "duration": 3
+  }'
+```
+
+### 4K HDR 文生视频
+
+```bash
+curl -sS https://model-api.skyengine.com.cn/v1/videos \
+  -H "Authorization: Bearer $API_KEY" \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "model": "happywan-prime",
+    "prompt": "镜头缓慢推向日出时的海岸，保留天空亮部和岩石阴影的细节",
+    "resolution": "4k",
+    "dynamic_range": "hdr",
+    "ratio": "UHD",
+    "duration": 3
+  }'
+```
+
+### 参考视频生成 4K HDR 视频
+
+将示例地址替换成平台可访问的 HTTPS 视频地址。
+
+```bash
+curl -sS https://model-api.skyengine.com.cn/v1/videos \
+  -H "Authorization: Bearer $API_KEY" \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "model": "happywan-prime",
+    "prompt": "参考视频1的运镜和海浪节奏，生成一段日落时的海岸镜头",
+    "resolution": "4k",
+    "dynamic_range": "hdr",
+    "ratio": "UHD",
+    "duration": 3,
+    "omni_reference_task_type": "reference",
+    "content": [
+      {
+        "type": "video_url",
+        "role": "reference_video",
+        "video_url": {"url": "https://example.com/coast.mp4"}
+      }
+    ]
+  }'
+```
+
+### HappyWan Prime 查询结果与计费
+
+提交成功后，用返回的任务 `id` 请求 `GET /v1/videos/{id}`。任务状态为 `completed` 时，从 `url` 下载视频，并查看 `resolution`、`dynamic_range` 及 `usage`。
+
+平台采用北京百炼人民币单价。输入视频和输出视频的单价都由**输出分辨率和动态范围**决定。按 `usage.input_video_milliseconds` 和 `usage.output_video_milliseconds` 的实际毫秒数折算为秒，分别计费并相加。无输入视频时只计输出。
+
+| 输出规格 | 输入视频（元／秒） | 输出视频（元／秒） |
+| --- | ---: | ---: |
+| 480p SDR | 0.27 | 0.45 |
+| 720p SDR | 0.54 | 0.90 |
+| 1080p SDR | 1.08 | 1.80 |
+| 4K SDR | 1.98 | 3.30 |
+| 4K HDR | 1.98 | 3.80 |
+
+例如，使用 2 秒参考视频生成 3 秒 4K HDR 视频，最终费用为 `2 × ¥1.98 + 3 × ¥3.80 = ¥15.36`。提交时的预扣金额可能高于实际费用，任务完成后按用量结算并退回差额。
+
+参考资料：[HappyWan Prime 模型与定价](https://help.aliyun.com/zh/model-studio/happywan-prime) · [HappyWan API 参考](https://help.aliyun.com/zh/model-studio/happywan-video-generation-api-reference)
+
 ## HappyHorse 视频生成模型
 
 HappyHorse 是阿里云百炼的轻量级视频生成模型，提供文生视频、图生视频、参考生视频、视频编辑四种能力。

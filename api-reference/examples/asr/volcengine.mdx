@@ -222,7 +222,7 @@ WebSocket 连接建立后，可以直接发送音频 Body：
 
 | `config` 参数 | 类型 | 默认值 | 适用模型 | 说明 |
 | --- | --- | --- | --- | --- |
-| `include_upstream` | boolean | `false` | `bigmodel_async` 模式 | 开启后，每个可解码的上游响应都会产生 `asr.upstream_response` 事件。 |
+| `include_upstream` | boolean | `false` | `volcengine_normal`、`bigmodel_async` 模式 | 开启后，上游响应会通过 `asr.upstream_response` 返回。 |
 | `request` | object | 未设置 | 两款模型 | 字段按原键和 JSON 类型透传；异步模式会补齐下文列出的必要默认值。 |
 | `language` | string | 未指定 | 两款模型 | 写入上游 `audio.language`，设置 `request` 时仍会传递。用于指定输入语种，适用模式由火山决定。语种检测通过 `request.enable_lid` 开启。 |
 | `enable_itn` | boolean | `true` | `volcengine_bigmodel` | 开启数字、日期等内容的文本规整。 |
@@ -348,6 +348,19 @@ WebSocket 连接建立后，可以直接发送音频 Body：
 
 `volcengine_normal` 的非空 `config.request` 也会整体替换默认识别参数。普通 ASR 默认使用 `show_utterances: true`、`result_type: "single"`、`sequence: 1` 和识别 `workflow`。使用自定义对象时，缺失的 `reqid`、`sequence` 会自动补齐，其余字段需要调用者自行提供。
 
+普通 ASR 如需按分句接收上游结果，可以只开启 `include_upstream`，沿用平台默认的 `single` 配置。
+
+```json
+{
+  "type": "session.config",
+  "config": {
+    "include_upstream": true
+  }
+}
+```
+
+发送后等待 `session.ready`，再上传音频。从 `asr.upstream_response.data.result.utterances[]` 读取分句。启用 `include_upstream` 时，每个定稿分句产生一条 `completed`，服务端在同一上游会话内继续识别，分句和词级时间戳沿该会话的音频时间轴递增。显式 `commit` 结束当前上游会话，后续音频会进入新会话。当前分句可能多次更新，收到 `definite: true` 时定稿。如果使用自定义 `config.request`，通过 `show_utterances: true` 开启分句，使用 `result_type: "single"` 或 `"full"` 选择返回范围。
+
 ### `input_audio_buffer.append`
 
 发送一段 Base64 编码的 PCM 音频。建议按固定时长连续发送，不要一次发送完整的长音频。
@@ -383,7 +396,7 @@ WebSocket 连接建立后，可以直接发送音频 Body：
 
 完成事件仍使用现有的 `input_audio_buffer.speech_stopped` 和 `conversation.item.input_audio_transcription.completed`，不额外发送 commit 确认事件。只有静音的音频也可能返回空的最终文本。等待最终结果超过 5 秒，或上游断连、重连失败时，会返回服务端错误并结束连接。
 
-`volcengine_bigmodel` 不支持该事件，会返回 `invalid_request_error`。不发送 commit 的调用方式继续使用原来的 VAD 自动判停。
+`volcengine_bigmodel` 不支持该事件，会返回 `invalid_request_error`。不发送 commit 的调用方式继续使用原来的 VAD 自动判停。 普通 ASR 开启 `include_upstream` 时，如果最后一段已自动定稿，随后发送 `commit` 结束会话仍会收到 `completed`，此时转写文本为空。
 
 ## 服务端事件
 
@@ -397,7 +410,7 @@ WebSocket 连接建立后，可以直接发送音频 Body：
 | `conversation.item.input_audio_transcription.delta` | 当前语音段的实时累计识别文本。 |
 | `input_audio_buffer.speech_stopped` | 检测到语音结束。 |
 | `conversation.item.input_audio_transcription.completed` | 当前语音段的最终识别文本；一次连接可能返回多条。 |
-| `asr.upstream_response` | 开启 `include_upstream` 后返回的完整上游响应，包含元数据更新和上游错误。 |
+| `asr.upstream_response` | 开启 `include_upstream` 后返回的上游响应，包含元数据更新和上游错误。 |
 | `error` | 请求或识别失败。 |
 
 | 公共字段 | JSON 类型 | 说明 |
@@ -529,7 +542,7 @@ WebSocket 连接建立后，可以直接发送音频 Body：
 
 ### `asr.upstream_response`
 
-在 `session.config` 中设置 `config.include_upstream: true` 后返回。`data` 保留解压、解码后的完整上游 JSON，未知字段及其 JSON 类型一并保留。文本相同而元数据发生变化的响应也会产生事件。
+在 `session.config` 中设置 `config.include_upstream: true` 后返回。两款模型均通过 `data.result.text` 和 `data.result.utterances[]` 返回文本和分句。文本相同而元数据发生变化的响应也会产生事件。
 
 下面是结构示例，时间和检测数值用于说明格式。语种置信度、语速和音量在实测中以字符串返回，因此示例保留字符串类型。
 
@@ -582,9 +595,11 @@ WebSocket 连接建立后，可以直接发送音频 Body：
 | `sequence` | integer | 可选的上游协议序号，保留有符号值。上游帧未携带时省略。 |
 | `log_id` | string | 上游建连响应中的 `X-Tt-Logid`，用于排查。 |
 | `error_code` | integer | 上游错误帧携带的原始错误码，成功响应中省略。 |
-| `data` | object 或其他 JSON 值 | 完整上游 JSON。上游错误消息为纯文本时，以 JSON 字符串返回。 |
+| `data` | object 或其他 JSON 值 | 上游响应。普通 ASR 的成功响应使用与大模型兼容的分句结构。纯文本上游错误以 JSON 字符串返回。 |
 
 `data` 中可读取 `audio_info`、`result`、`utterances`、`words`、`additions` 及其他上游实际返回的字段。上游音频时长和词级时间戳通常使用毫秒，具体按火山字段定义处理。
+
+普通 ASR 始终将上游 `result` 数组的首个候选作为 `data.result` 对象。如已按旧版普通 ASR 的 `data.result[]` 读取，请改用 `data.result.utterances[]`。当上游只在 `addition.duration` 提供字符串时长时，平台同时填充数值型 `audio_info.duration`，单位为毫秒。初始化响应也会透出，可能没有 `result`。普通 ASR 的外层 `sequence` 来自上游响应正文，`log_id` 优先使用 `addition.logid`。
 
 上游返回错误时，开启完整事件的连接会先收到带 `error_code` 的 `asr.upstream_response`，随后收到平台 `error` 事件。下面是错误结构示例。
 
@@ -644,6 +659,6 @@ WebSocket 连接建立后，可以直接发送音频 Body：
 
 标准转写事件返回识别文本、语音段标识、平台会话时间、音频时长，并在异步模式下增加 `language`。完整分句、词级时间戳、检测置信度及其他上游字段通过 `asr.upstream_response.data` 返回。
 
-语速、音量、说话人、情绪、性别、年龄等附加信息按对应上游参数、资源版本和音频实际结果提供。平台完整保留收到的字段。异步模式已验证关闭 `include_upstream` 后只返回标准事件，静音输入也可以只返回上游会话信息。
+语速、音量、说话人、情绪、性别、年龄等附加信息按对应上游参数、资源版本和音频实际结果提供。平台保留所返回分句中的附加字段。异步模式已验证关闭 `include_upstream` 后只返回标准事件，静音输入也可以只返回上游会话信息。
 
 火山参数及适用模式可查阅官方文档。[大模型流式语音识别 API](https://docs.volcengine.com/docs/doubao-voice/large-model-streaming-automatic-speech-recognition-api-1?lang=zh)

@@ -8,12 +8,6 @@
     "light": "#F8FAFC",
     "dark": "#0F172A"
   },
-  "redirects": [
-    {
-      "source": "/api-reference/examples/videos/kling-4-5-preview",
-      "destination": "/api-reference/examples/videos/kling"
-    }
-  ],
   "navigation": {
     "versions": [
       {
@@ -267,8 +261,7 @@
                     "pages": [
                       "api-reference/examples/asr/volcengine",
                       "api-reference/examples/asr/funasr",
-                      "api-reference/examples/asr/kaitian",
-                      "api-reference/examples/asr/qwen-captioner"
+                      "api-reference/examples/asr/kaitian"
                     ]
                   },
                   {
