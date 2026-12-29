@@ -231,6 +231,7 @@
                     "pages": [
                       "api-reference/examples/music/minimax-music-3",
                       "api-reference/examples/music/doubao-seed-audio",
+                      "api-reference/examples/music/doubao-seed-audio-1-5",
                       "api-reference/examples/music/google-lyria"
                     ]
                   },
@@ -261,7 +262,8 @@
                     "pages": [
                       "api-reference/examples/asr/volcengine",
                       "api-reference/examples/asr/funasr",
-                      "api-reference/examples/asr/kaitian"
+                      "api-reference/examples/asr/kaitian",
+                      "api-reference/examples/asr/qwen-captioner"
                     ]
                   },
                   {
